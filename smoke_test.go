@@ -1,8 +1,10 @@
 package main
 
 import (
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -80,18 +82,19 @@ func testServer(t *testing.T, password string) http.Handler {
 
 func TestPages(t *testing.T) {
 	h := testServer(t, "")
-	for _, p := range []string{"/", "/f/metrics", "/f/containers", "/f/procs", "/f/alerts", "/f/events",
-		"/f/metrics?range=30m", "/f/containers?cf=problem", "/f/procs?sort=cpu", "/f/procs?pq=docker"} {
+	for _, v := range views {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, p, nil))
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, v.Path, nil))
 		body := w.Body.String()
 		switch {
 		case w.Code != http.StatusOK:
-			t.Fatalf("%s: status %d", p, w.Code)
+			t.Fatalf("%s: status %d", v.Path, w.Code)
 		case strings.Contains(body, "ZgotmplZ"):
-			t.Fatalf("%s: html/template blanked a style value", p)
-		case len(body) < 40:
-			t.Fatalf("%s: body too short: %q", p, body)
+			t.Fatalf("%s: html/template blanked a value", v.Path)
+		case !strings.Contains(body, `href="`+v.Path+`" aria-current="page"`):
+			t.Fatalf("%s: nav does not mark the view as current", v.Path)
+		case !strings.Contains(body, "mail.gafattechnologies.com") || !strings.Contains(body, "1 alert"):
+			t.Fatalf("%s: header or alerts row lost the store data", v.Path)
 		}
 	}
 }
@@ -102,11 +105,23 @@ func TestEmptyStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"/f/metrics", "/f/containers", "/f/procs", "/f/alerts", "/f/events"} {
+	for p, want := range map[string]int{"/": 200, "/containers": 200, "/nope": 404} {
 		w := httptest.NewRecorder()
 		s.routes(assets).ServeHTTP(w, httptest.NewRequest(http.MethodGet, p, nil))
-		if w.Code != http.StatusOK {
-			t.Fatalf("%s with no snapshot: status %d", p, w.Code)
+		if w.Code != want {
+			t.Fatalf("%s with no snapshot: status %d, want %d", p, w.Code, want)
+		}
+	}
+}
+
+// design.md section 2: tokens.css is the only file that names a colour or a font size.
+func TestTokensOnly(t *testing.T) {
+	hard := regexp.MustCompile(`#|rgba?\(|hsla?\(|(font-size|line-height):\s*[^v\s]`)
+	css, _ := fs.Glob(assets, "static/*.css")
+	for _, f := range css {
+		b, _ := fs.ReadFile(assets, f)
+		if m := hard.Find(b); f != "static/tokens.css" && m != nil {
+			t.Errorf("%s: %q is hardcoded, use a token from tokens.css", f, m)
 		}
 	}
 }
@@ -119,7 +134,7 @@ func TestAuthAndWebhook(t *testing.T) {
 		t.Fatalf("unauthenticated page: want redirect, got %d", w.Code)
 	}
 	w = httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/f/metrics", nil)
+	r := httptest.NewRequest(http.MethodGet, "/containers", nil)
 	r.Header.Set("HX-Request", "true")
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusUnauthorized || w.Header().Get("HX-Redirect") != "/login" {

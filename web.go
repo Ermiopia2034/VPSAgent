@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,7 +51,7 @@ func env(k, def string) string {
 func loadConfig() (*Config, error) {
 	c := &Config{
 		Addr:         ":" + env("PORT", "8080"),
-		Title:        env("DASH_TITLE", "VPS Monitor"),
+		Title:        env("DASH_TITLE", "Gafat"),
 		AgentURL:     strings.TrimRight(env("AGENT_URL", ""), "/"),
 		AgentToken:   env("AGENT_TOKEN", ""),
 		Password:     env("DASH_PASSWORD", ""),
@@ -107,6 +106,18 @@ func newServer(cfg *Config, st *Store, assets fs.FS) (*Server, error) {
 	return &Server{cfg: cfg, st: st, tmpl: t, fails: map[string]*attempt{}}, nil
 }
 
+// view is one page, design.md section 5. Every view is a real path, because the URL is
+// the state (design.md section 14). Alerts is last: the sidebar shows it as the alerts row.
+type view struct{ Key, Title, Path string }
+
+var views = []view{
+	{"overview", "Overview", "/"},
+	{"containers", "Containers", "/containers"},
+	{"processes", "Processes", "/processes"},
+	{"activity", "Activity", "/activity"},
+	{"alerts", "Alerts", "/alerts"},
+}
+
 func (s *Server) routes(assets fs.FS) http.Handler {
 	static, _ := fs.Sub(assets, "static")
 	mux := http.NewServeMux()
@@ -116,12 +127,13 @@ func (s *Server) routes(assets fs.FS) http.Handler {
 	mux.HandleFunc("POST /login", s.loginPost)
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("POST /hooks/{token}/alert", s.webhook)
-	mux.HandleFunc("GET /{$}", s.guard(s.index))
-	mux.HandleFunc("GET /f/metrics", s.guard(s.metrics))
-	mux.HandleFunc("GET /f/containers", s.guard(s.containers))
-	mux.HandleFunc("GET /f/procs", s.guard(s.procs))
-	mux.HandleFunc("GET /f/alerts", s.guard(s.alerts))
-	mux.HandleFunc("GET /f/events", s.guard(s.events))
+	for _, v := range views {
+		pattern := "GET " + v.Path
+		if v.Path == "/" {
+			pattern += "{$}"
+		}
+		mux.HandleFunc(pattern, s.guard(s.page(v)))
+	}
 	return mux
 }
 
@@ -282,41 +294,7 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// -- prefs -----------------------------------------------------------------
-
-func prefStr(w http.ResponseWriter, r *http.Request, name, def string) string {
-	if r.URL.Query().Has(name) {
-		v := sanitize(r.URL.Query().Get(name))
-		http.SetCookie(w, &http.Cookie{Name: "p_" + name, Value: url.QueryEscape(v), Path: "/", MaxAge: 86400 * 30, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-		return v
-	}
-	if c, err := r.Cookie("p_" + name); err == nil {
-		if v, err := url.QueryUnescape(c.Value); err == nil {
-			return sanitize(v)
-		}
-	}
-	return def
-}
-
-func prefOne(w http.ResponseWriter, r *http.Request, name, def string, allowed ...string) string {
-	v := prefStr(w, r, name, def)
-	for _, a := range allowed {
-		if v == a {
-			return v
-		}
-	}
-	return def
-}
-
-func sanitize(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r >= ' ' && r < 127 && b.Len() < 40 {
-			b.WriteRune(r)
-		}
-	}
-	return strings.TrimSpace(b.String())
-}
+// -- pages -----------------------------------------------------------------
 
 func (s *Server) render(w http.ResponseWriter, name string, data any) {
 	var buf bytes.Buffer
@@ -330,380 +308,39 @@ func (s *Server) render(w http.ResponseWriter, name string, data any) {
 	buf.WriteTo(w)
 }
 
-func (s *Server) index(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "index", map[string]any{"Cfg": s.cfg, "Locked": s.cfg.Password != ""})
+type pageVM struct {
+	Cfg    *Config
+	View   view
+	Views  []view
+	Locked bool
+	Mac    bool
+	Live   bool
+	Host   Host
+	Alerts int
+	Crit   bool
+	Now    time.Time
 }
 
-// -- fragments -------------------------------------------------------------
-
-type diskVM struct {
-	Disk
-	Level string
+// Wall is the server wall clock in milliseconds. The header clock ticks from it, so it
+// shows the server timezone whatever the timezone of the browser.
+func (p pageVM) Wall() int64 {
+	_, off := p.Now.Zone()
+	return p.Now.UnixMilli() + int64(off)*1000
 }
 
-type metricsVM struct {
-	Have       bool
-	Conn       ConnState
-	Stale      bool
-	Age        string
-	Frame      string
-	Interval   string
-	Host       Host
-	CPU        CPU
-	Mem        Mem
-	AvailPct   float64
-	SwapPct    float64
-	MemLevel   string
-	LoadPct    float64
-	LoadMax    float64
-	LoadLevel  string
-	Disks      []diskVM
-	Nets       []Net
-	RxBps      float64
-	TxBps      float64
-	Range      string
-	Ranges     []string
-	CPUHist    []float64
-	MemHist    []float64
-	LoadHist   []float64
-	RxHist     []float64
-	TxHist     []float64
-	NetMax     float64
-	Firing     int
-	Crit       int
-	Containers int
-	Running    int
+// page renders the whole shell for one view. htmx keeps only main and the nav from it.
+func (s *Server) page(v view) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		vm := pageVM{Cfg: s.cfg, View: v, Views: views, Locked: s.cfg.Password != "",
+			Mac: strings.Contains(r.UserAgent(), "Mac"), Live: s.st.Conn().Up, Now: time.Now()}
+		if snap, _, _ := s.st.Snap(); snap != nil {
+			vm.Host = snap.Host
+		}
+		firing, _, _ := s.st.Alerts()
+		vm.Alerts = len(firing)
+		for _, a := range firing {
+			vm.Crit = vm.Crit || a.Severity == "crit"
+		}
+		s.render(w, "layout", vm)
+	}
 }
-
-func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
-	rng := prefOne(w, r, "range", "5m", "5m", "15m", "30m")
-	d, _ := time.ParseDuration(rng)
-	snap, recvAt, _ := s.st.Snap()
-	hist, iv := s.st.Hist(d)
-	firing, _, _ := s.st.Alerts()
-	vm := metricsVM{Conn: s.st.Conn(), Range: rng, Ranges: []string{"5m", "15m", "30m"}, Interval: iv.Round(100 * time.Millisecond).String()}
-	for _, a := range firing {
-		vm.Firing++
-		if a.Severity == "crit" {
-			vm.Crit++
-		}
-	}
-	if snap == nil {
-		s.render(w, "metrics", vm)
-		return
-	}
-	stale := 3 * iv
-	if stale < 10*time.Second {
-		stale = 10 * time.Second
-	}
-	vm.Have = true
-	vm.Stale = time.Since(recvAt) > stale
-	vm.Age = fmtAgo(time.Since(recvAt))
-	vm.Frame = time.UnixMilli(snap.TS).UTC().Format("15:04:05 MST")
-	vm.Host, vm.CPU, vm.Mem = snap.Host, snap.CPU, snap.Mem
-	// Memory pressure follows available, not used_pct: cache is reclaimable.
-	vm.AvailPct = pct(float64(snap.Mem.Available), float64(snap.Mem.Total))
-	vm.MemLevel = level(100-vm.AvailPct, 80, 90)
-	vm.SwapPct = pct(float64(snap.Mem.SwapUsed), float64(snap.Mem.SwapTotal))
-	vm.LoadMax = float64(snap.Host.Cores) * 1.5
-	vm.LoadPct = pct(snap.Host.Load1, vm.LoadMax)
-	vm.LoadLevel = level(vm.LoadPct, 75, 100)
-	for _, d := range snap.Disks {
-		vm.Disks = append(vm.Disks, diskVM{d, level(d.UsedPct, 75, 90)})
-	}
-	vm.Nets = snap.Net
-	for _, n := range snap.Net {
-		vm.RxBps += n.RxBps
-		vm.TxBps += n.TxBps
-	}
-	vm.Containers = len(snap.Containers)
-	for _, c := range snap.Containers {
-		if c.State == "running" {
-			vm.Running++
-		}
-	}
-	vm.CPUHist = series(hist, func(p Point) float64 { return p.CPU })
-	vm.MemHist = series(hist, func(p Point) float64 { return p.MemPct })
-	vm.LoadHist = series(hist, func(p Point) float64 { return p.Load1 })
-	vm.RxHist = series(hist, func(p Point) float64 { return p.RxBps })
-	vm.TxHist = series(hist, func(p Point) float64 { return p.TxBps })
-	for _, v := range append(append([]float64{}, vm.RxHist...), vm.TxHist...) {
-		if v > vm.NetMax {
-			vm.NetMax = v
-		}
-	}
-	s.render(w, "metrics", vm)
-}
-
-// series flattens history into at most 120 buckets, which keeps the fragment
-// small whatever the selected range.
-func series(pts []Point, f func(Point) float64) []float64 {
-	const maxPts = 120
-	n := len(pts)
-	if n == 0 {
-		return nil
-	}
-	if n <= maxPts {
-		out := make([]float64, n)
-		for i, p := range pts {
-			out[i] = f(p)
-		}
-		return out
-	}
-	out := make([]float64, maxPts)
-	for i := range out {
-		lo, hi := i*n/maxPts, (i+1)*n/maxPts
-		var sum float64
-		for _, p := range pts[lo:hi] {
-			sum += f(p)
-		}
-		out[i] = sum / float64(hi-lo)
-	}
-	return out
-}
-
-type containerVM struct {
-	Container
-	Short     string
-	MemPct    float64
-	ShowLimit bool
-	Bad       bool
-}
-
-type containersVM struct {
-	Rows       []containerVM
-	Total      int
-	Running    int
-	Stopped    int
-	Unhealthy  int
-	Shown      int
-	Filter     string
-	Q          string
-	NoSnapshot bool
-	NoDocker   bool
-}
-
-func (s *Server) containers(w http.ResponseWriter, r *http.Request) {
-	f := prefOne(w, r, "cf", "all", "all", "running", "stopped", "problem")
-	q := strings.ToLower(prefStr(w, r, "cq", ""))
-	snap, _, _ := s.st.Snap()
-	vm := containersVM{Filter: f, Q: q}
-	if snap == nil {
-		vm.NoSnapshot = true
-		s.render(w, "containers", vm)
-		return
-	}
-	vm.Total = len(snap.Containers)
-	vm.NoDocker = vm.Total == 0
-	for _, c := range snap.Containers {
-		bad := c.Health == "unhealthy" || (c.State != "running" && !strings.Contains(c.Status, "(0)"))
-		switch c.State {
-		case "running":
-			vm.Running++
-		default:
-			vm.Stopped++
-		}
-		if c.Health == "unhealthy" {
-			vm.Unhealthy++
-		}
-		if q != "" && !strings.Contains(strings.ToLower(c.Name+" "+c.Image+" "+c.State), q) {
-			continue
-		}
-		switch f {
-		case "running":
-			if c.State != "running" {
-				continue
-			}
-		case "stopped":
-			if c.State == "running" {
-				continue
-			}
-		case "problem":
-			if !bad {
-				continue
-			}
-		}
-		show := c.MemLimit > 0 && c.MemLimit < snap.Mem.Total
-		mp := 0.0
-		if show {
-			mp = pct(float64(c.MemUsed), float64(c.MemLimit))
-		}
-		vm.Rows = append(vm.Rows, containerVM{c, trimName(c.Name), mp, show, bad})
-	}
-	sort.SliceStable(vm.Rows, func(i, j int) bool {
-		a, b := vm.Rows[i], vm.Rows[j]
-		if (a.State == "running") != (b.State == "running") {
-			return a.State == "running"
-		}
-		return a.CPUPct > b.CPUPct
-	})
-	vm.Shown = len(vm.Rows)
-	s.render(w, "containers", vm)
-}
-
-type procsVM struct {
-	Rows  []Proc
-	Sort  string
-	Dir   string
-	Q     string
-	Cores int
-	Shown int
-	Total int
-	Empty bool
-}
-
-var procKeys = map[string]func(a, b Proc) bool{
-	"cpu":     func(a, b Proc) bool { return a.CPUPct < b.CPUPct },
-	"rss":     func(a, b Proc) bool { return a.RSS < b.RSS },
-	"threads": func(a, b Proc) bool { return a.Threads < b.Threads },
-	"pid":     func(a, b Proc) bool { return a.PID < b.PID },
-	"name":    func(a, b Proc) bool { return a.Name > b.Name },
-	"user":    func(a, b Proc) bool { return a.User > b.User },
-}
-
-func (s *Server) procs(w http.ResponseWriter, r *http.Request) {
-	// RSS is the default because it moves far less than CPU, so rows stay put.
-	cur := prefStr(w, r, "ps", "rss:desc")
-	key, dir, _ := strings.Cut(cur, ":")
-	if _, ok := procKeys[key]; !ok {
-		key, dir = "rss", "desc"
-	}
-	if v := r.URL.Query().Get("sort"); v != "" {
-		if _, ok := procKeys[v]; ok {
-			if v == key {
-				if dir == "desc" {
-					dir = "asc"
-				} else {
-					dir = "desc"
-				}
-			} else {
-				key, dir = v, "desc"
-			}
-		}
-		http.SetCookie(w, &http.Cookie{Name: "p_ps", Value: url.QueryEscape(key + ":" + dir), Path: "/", MaxAge: 86400 * 30, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	}
-	q := strings.ToLower(prefStr(w, r, "pq", ""))
-	snap, _, _ := s.st.Snap()
-	vm := procsVM{Sort: key, Dir: dir, Q: q}
-	if snap == nil {
-		vm.Empty = true
-		s.render(w, "procs", vm)
-		return
-	}
-	vm.Cores, vm.Total = snap.Host.Cores, len(snap.Procs)
-	for _, p := range snap.Procs {
-		if q != "" && !strings.Contains(strings.ToLower(p.Name+" "+p.Cmd+" "+p.User+" "+strconv.Itoa(p.PID)), q) {
-			continue
-		}
-		vm.Rows = append(vm.Rows, p)
-	}
-	less := procKeys[key]
-	sort.SliceStable(vm.Rows, func(i, j int) bool {
-		if dir == "desc" {
-			return less(vm.Rows[j], vm.Rows[i])
-		}
-		return less(vm.Rows[i], vm.Rows[j])
-	})
-	vm.Shown = len(vm.Rows)
-	s.render(w, "procs", vm)
-}
-
-type alertVM struct {
-	AlertRow
-	Ago  string
-	Time string
-	Val  string
-}
-
-type alertsVM struct {
-	Firing   []alertVM
-	Resolved []alertVM
-	Feed     []alertVM
-	Count    int
-	Crit     int
-	Webhook  bool
-}
-
-func (s *Server) alerts(w http.ResponseWriter, r *http.Request) {
-	_, _, off := s.st.Snap()
-	firing, resolved, feed := s.st.Alerts()
-	vm := alertsVM{Webhook: s.cfg.WebhookToken != ""}
-	conv := func(a AlertRow) alertVM {
-		v := alertVM{AlertRow: a, Ago: agoOf(a.TS, off), Time: tsOf(a.TS)}
-		if a.Value != nil {
-			v.Val = strconv.FormatFloat(*a.Value, 'f', 1, 64)
-		}
-		return v
-	}
-	for _, a := range firing {
-		vm.Firing = append(vm.Firing, conv(a))
-		vm.Count++
-		if a.Severity == "crit" {
-			vm.Crit++
-		}
-	}
-	for _, a := range resolved {
-		vm.Resolved = append(vm.Resolved, conv(a))
-	}
-	for _, a := range feed {
-		vm.Feed = append(vm.Feed, conv(AlertRow{Alert: a}))
-	}
-	s.render(w, "alerts", vm)
-}
-
-type eventVM struct {
-	Event
-	Ago   string
-	Time  string
-	Name  string
-	Class string
-	Note  string
-}
-
-func (s *Server) events(w http.ResponseWriter, r *http.Request) {
-	_, _, off := s.st.Snap()
-	evs := s.st.Events(60)
-	out := make([]eventVM, 0, len(evs))
-	for _, e := range evs {
-		v := eventVM{Event: e, Ago: agoOf(e.TS, off), Time: tsOf(e.TS), Name: trimName(e.Container), Class: "info"}
-		code := e.Attrs["exitCode"]
-		switch e.Kind {
-		case "container.start":
-			v.Class = "ok"
-		case "container.die":
-			// Exit code 0 is a clean stop. 143 is 128+15, which is SIGTERM:
-			// the container obeyed a stop request, so it is not a crash.
-			switch code {
-			case "", "0":
-				v.Note = "clean stop"
-			case "143":
-				v.Class, v.Note = "warn", "stopped, SIGTERM"
-			default:
-				v.Class, v.Note = "crit", "exit "+code
-			}
-		case "container.kill":
-			v.Class, v.Note = "warn", "signal "+e.Attrs["signal"]
-		case "container.oom":
-			v.Class, v.Note = "crit", "out of memory"
-		case "container.restart":
-			v.Class = "warn"
-		case "container.health":
-			v.Note = e.Attrs["health"]
-			if v.Note == "unhealthy" {
-				v.Class = "crit"
-			} else if v.Note == "healthy" {
-				v.Class = "ok"
-			}
-		}
-		out = append(out, v)
-	}
-	s.render(w, "events", map[string]any{"Rows": out})
-}
-
-// agoOf uses the offset between the agent clock and this clock, so a clock
-// difference between the two hosts does not show up as a wrong age.
-func agoOf(ts int64, off time.Duration) string {
-	return fmtAgo(time.Since(time.UnixMilli(ts).Add(off)))
-}
-
-func tsOf(ts int64) string { return time.UnixMilli(ts).UTC().Format("2006-01-02 15:04:05 MST") }

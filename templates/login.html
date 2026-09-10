@@ -1,19 +1,16 @@
 {{define "login"}}<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
-<title>Sign in - {{.Cfg.Title}}</title>
-<link rel="stylesheet" href="/static/app.css?v={{.Cfg.Version}}">
+{{template "head" .}}
+<title>Sign in · {{.Cfg.Title}}</title>
 </head>
 <body class="center">
-<form class="panel login" method="post" action="/login">
-  <h1>{{.Cfg.Title}}</h1>
+<form class="login" method="post" action="/login">
+  <h1 class="page-title">{{.Cfg.Title}}</h1>
   <label for="p">Password</label>
   <input id="p" name="password" type="password" autocomplete="current-password" autofocus required>
   {{if .Err}}<p class="err">{{.Err}}</p>{{end}}
-  <button type="submit">Sign in</button>
+  <button type="submit" class="btn">Sign in</button>
 </form>
 </body>
 </html>{{end}}

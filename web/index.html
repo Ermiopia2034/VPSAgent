@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gafat monitor</title>
+    <script>
+      // Theme before first paint, so there is no flash. The store reads these
+      // attributes back, so this is the only place the default is decided.
+      try {
+        var t = localStorage.getItem('theme')
+        if (t !== 'dark' && t !== 'light')
+          t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+        document.documentElement.dataset.theme = t
+        document.documentElement.dataset.density =
+          localStorage.getItem('density') === 'compact' ? 'compact' : 'default'
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark'
+        document.documentElement.dataset.density = 'default'
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

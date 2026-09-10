@@ -10,20 +10,25 @@ browser --(session cookie)--> vpsdash --(bearer token, 1 websocket)--> vpsagent
 The agent token stays on the server. The browser never receives it. This is the proxy
 model that the API doc asks for in section 2.
 
-## What it shows
+## Redesign
 
-| Panel | Refresh | Content |
-|---|---|---|
-| Host bar | 2 s | hostname, uptime, cores, connection state, data age, alert count |
-| CPU, Memory, Load, Network | 2 s | current value, 5/15/30 minute chart, per core bars, swap, interface totals |
-| Disks | 2 s | fill bar per mount, read and write rate |
-| Containers | 5 s | state, health, CPU, memory, status, with filter and search |
-| Alerts | 3 s | firing rows, crashes and restarts, rows that cleared in the last 30 minutes |
-| Docker events | 3 s | start, die, kill, oom, restart, health, newest first |
-| Processes | 3 s | top 40, sort on any column, search by name, user, command or pid |
+The interface is being rebuilt to [design.md](design.md), in the order of
+[redesign-plan.md](redesign-plan.md).
 
-Charts come from a memory buffer in this server. It holds 30 minutes and it is empty
-after a restart. The agent keeps no history of its own.
+**htmx stays** (design.md section 14). The round trip from Addis to the server in Germany
+is 183 ms on average and 260 ms at worst. That is fast enough to send sort, filter and
+selection to the server. The dot graphs and the command palette cannot wait for a round
+trip, so only those two run in the browser.
+
+| Path | View |
+|---|---|
+| `/` | Overview: is anything wrong now, and the shape of the machine |
+| `/containers` | every container, with state, health, cpu and memory |
+| `/processes` | the top 40 processes from the agent |
+| `/activity` | Docker events and alerts, newest first |
+| `/alerts` | active alerts, then history. The sidebar alerts row opens it. |
+
+The URL is the state: a reload or a shared link shows the same screen.
 
 ## Environment
 
@@ -34,7 +39,8 @@ after a restart. The agent keeps no history of its own.
 | `DASH_PASSWORD` | empty | password for the sign in page. Empty means **no** protection. |
 | `SESSION_SECRET` | random | keeps sessions valid across restarts. Use 32 random characters. |
 | `WEBHOOK_TOKEN` | empty | turns on the reliable alert path, see below |
-| `DASH_TITLE` | `VPS Monitor` | page title |
+| `DASH_TITLE` | `Gafat` | wordmark and page title |
+| `TZ` | `UTC` | timezone of the server for the header clock, for example `Europe/Berlin` |
 | `PORT` | `8080` | listen port |
 
 ## Deploy on Coolify
@@ -72,8 +78,8 @@ go run .          # http://localhost:8080
 
 | Path | Purpose |
 |---|---|
-| `GET /` | the dashboard |
-| `GET /f/*` | HTML fragments for htmx |
+| `GET /`, `/containers`, `/processes`, `/activity`, `/alerts` | the views, each a full page |
+| `GET /static/*` | stylesheets, scripts and fonts |
 | `GET /healthz` | liveness, no authentication |
 | `POST /hooks/{token}/alert` | webhook receiver |
 | `GET,POST /login`, `POST /logout` | session |
