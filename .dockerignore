@@ -1,0 +1,6 @@
+.git
+.gitignore
+.env
+*_test.go
+docs
+vpsdash

@@ -1,0 +1,42 @@
+{{define "alerts"}}
+{{if .Firing}}
+<ul class="feed">
+  {{range .Firing}}
+  <li class="item {{.Severity}}">
+    <div class="l1"><span class="badge {{.Severity}}">{{.Severity}}</span> <strong>{{.Msg}}</strong></div>
+    <div class="l2 muted xs" title="{{.Time}}">{{.Rule}} · started {{since .First}}{{if .Val}} · value {{.Val}}{{end}}{{if eq .Src "webhook"}} · webhook{{end}}</div>
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<p class="pad ok">Nothing is firing.</p>
+{{end}}
+
+{{if .Feed}}
+<h3 class="shead">Crashes and restarts</h3>
+<ul class="feed">
+  {{range .Feed}}
+  <li class="item {{.Severity}}">
+    <div class="l1"><span class="badge {{.Severity}}">{{.Rule}}</span> {{.Msg}}</div>
+    <div class="l2 muted xs" title="{{.Time}}">{{.Ago}}</div>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{if .Resolved}}
+<h3 class="shead">Cleared in the last 30 minutes</h3>
+<ul class="feed">
+  {{range .Resolved}}
+  <li class="item done">
+    <div class="l1 muted">{{.Msg}}</div>
+    <div class="l2 muted xs" title="{{.Time}}">{{.Rule}} · {{.Ago}}</div>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{if not .Webhook}}
+<p class="pad xs muted">The socket can drop frames when it is busy. Set WEBHOOK_TOKEN and point the agent webhook here to make the alert path reliable.</p>
+{{end}}
+{{end}}

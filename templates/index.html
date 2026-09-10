@@ -1,0 +1,65 @@
+{{define "index"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{.Cfg.Title}}</title>
+<link rel="stylesheet" href="/static/app.css?v={{.Cfg.Version}}">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%230e1116'/><rect x='3' y='8' width='2' height='5' fill='%2335c46a'/><rect x='7' y='5' width='2' height='8' fill='%234f8cff'/><rect x='11' y='3' width='2' height='10' fill='%23f0b429'/></svg>">
+<script src="/static/htmx.min.js?v={{.Cfg.Version}}"></script>
+</head>
+<body>
+<main class="wrap">
+
+  <section id="metrics" class="stack"
+           hx-get="/f/metrics" hx-trigger="load, every 2s [document.visibilityState==='visible']">
+    <p class="muted pad">Loading…</p>
+  </section>
+
+  <div class="cols">
+    <section class="panel">
+      <div class="phead">
+        <h2>Containers</h2>
+        <input class="search" type="search" name="cq" placeholder="Filter by name or image" aria-label="Filter containers"
+               hx-get="/f/containers" hx-target="#containers" hx-trigger="input changed delay:300ms, search">
+      </div>
+      <div id="containers" hx-get="/f/containers" hx-trigger="load, every 5s [document.visibilityState==='visible']">
+        <p class="muted pad">Loading…</p>
+      </div>
+    </section>
+
+    <div class="stack">
+      <section class="panel">
+        <div class="phead"><h2>Alerts</h2></div>
+        <div id="alerts" hx-get="/f/alerts" hx-trigger="load, every 3s [document.visibilityState==='visible']">
+          <p class="muted pad">Loading…</p>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="phead"><h2>Docker events</h2></div>
+        <div id="events" hx-get="/f/events" hx-trigger="load, every 3s [document.visibilityState==='visible']">
+          <p class="muted pad">Loading…</p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <section class="panel">
+    <div class="phead">
+      <h2>Processes</h2>
+      <input class="search" type="search" name="pq" placeholder="Filter by name, user, command or pid" aria-label="Filter processes"
+             hx-get="/f/procs" hx-target="#procs" hx-trigger="input changed delay:300ms, search">
+    </div>
+    <div id="procs" hx-get="/f/procs" hx-trigger="load, every 3s [document.visibilityState==='visible']">
+      <p class="muted pad">Loading…</p>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span>Data from vpsagent. History is kept in this server memory only, 30 minutes maximum.</span>
+    {{if .Locked}}<form method="post" action="/logout"><button class="link" type="submit">Sign out</button></form>{{end}}
+  </footer>
+</main>
+</body>
+</html>{{end}}

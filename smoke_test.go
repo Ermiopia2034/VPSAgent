@@ -1,0 +1,138 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// The payload from apidoc.md section 3.1, unchanged.
+const sampleSnapshot = `{
+  "type": "snapshot", "ts": 1789066250850,
+  "host": {"hostname":"mail.gafattechnologies.com","uptime":4074552,"cores":6,"load1":0.47,"load5":0.84,"load15":0.97},
+  "cpu": {"total":16.87,"per_core":[16.24,18.27,16.75,13.78,20.81,15.38]},
+  "mem": {"total":12541456384,"used":6155759616,"available":6385696768,"cached":4028911616,
+          "free":3083137024,"used_pct":49.08,"swap_total":8589930496,"swap_used":8126464},
+  "disks": [{"mount":"/","device":"/dev/sda1","total":206900281344,"used":46831345664,
+             "used_pct":22.64,"read_bps":0,"write_bps":2047}],
+  "net": [{"iface":"eth0","rx_bps":36,"tx_bps":26,"rx_total":52000035851,"tx_total":21028173459}],
+  "procs": [{"pid":2770180,"name":"dockerd","cmd":"/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock",
+             "user":"root","threads":33,"rss":347688960,"cpu_pct":4.15}],
+  "containers": [{"id":"fd8c45435501","name":"core-krvfkyt042xgfnky6r5gyh32-193007933683","image":"n8nio/n8n:latest",
+                  "state":"running","status":"Up 2 weeks (healthy)","health":"healthy",
+                  "cpu_pct":0.41,"mem_used":449941504,"mem_limit":2147483648}]
+}`
+
+const sampleEvent = `{"type":"event","ts":1789065476100,"kind":"container.die","container":"vpsagent-test",
+                      "attrs":{"image":"alpine","exitCode":"3"}}`
+const sampleAlert = `{"type":"alert","ts":1789065476150,"rule":"disk_high","key":"disk_high:/","severity":"crit",
+                      "msg":"disk / at 91%","value":91.2,"firing":true}`
+const sampleCrash = `{"type":"alert","ts":1789065476150,"rule":"container_crash","key":"container_crash:test",
+                      "severity":"warn","msg":"test exited with code 3","firing":true}`
+
+func loaded(t *testing.T) *Store {
+	t.Helper()
+	st := NewStore()
+	for _, f := range []string{sampleSnapshot, sampleEvent, sampleAlert, sampleCrash} {
+		if !handleFrame([]byte(f), st, "ws") {
+			t.Fatalf("frame not accepted: %.40s", f)
+		}
+	}
+	st.SetUp("ws")
+	return st
+}
+
+func TestSchema(t *testing.T) {
+	st := loaded(t)
+	snap, _, _ := st.Snap()
+	if snap.Host.Cores != 6 || snap.CPU.Total != 16.87 || len(snap.CPU.PerCore) != 6 {
+		t.Fatalf("host or cpu did not decode: %+v", snap.Host)
+	}
+	if snap.Mem.UsedPct != 49.08 || snap.Disks[0].Mount != "/" || snap.Net[0].Iface != "eth0" {
+		t.Fatal("mem, disk or net did not decode")
+	}
+	if snap.Procs[0].PID != 2770180 || snap.Containers[0].ID != "fd8c45435501" {
+		t.Fatal("procs or containers did not decode")
+	}
+	if got := trimName(snap.Containers[0].Name); got != "core" {
+		t.Fatalf("coolify suffix not trimmed: %q", got)
+	}
+	firing, _, feed := st.Alerts()
+	if len(firing) != 1 || len(feed) != 1 {
+		t.Fatalf("alert routing wrong: %d firing, %d feed", len(firing), len(feed))
+	}
+	if len(st.Events(10)) != 1 {
+		t.Fatal("event not stored")
+	}
+}
+
+func testServer(t *testing.T, password string) http.Handler {
+	t.Helper()
+	cfg := &Config{Title: "test", AgentURL: "https://a", AgentToken: "x", Password: password,
+		Secret: []byte("secret"), Version: "test", WebhookToken: "hook"}
+	s, err := newServer(cfg, loaded(t), assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.routes(assets)
+}
+
+func TestPages(t *testing.T) {
+	h := testServer(t, "")
+	for _, p := range []string{"/", "/f/metrics", "/f/containers", "/f/procs", "/f/alerts", "/f/events",
+		"/f/metrics?range=30m", "/f/containers?cf=problem", "/f/procs?sort=cpu", "/f/procs?pq=docker"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, p, nil))
+		body := w.Body.String()
+		switch {
+		case w.Code != http.StatusOK:
+			t.Fatalf("%s: status %d", p, w.Code)
+		case strings.Contains(body, "ZgotmplZ"):
+			t.Fatalf("%s: html/template blanked a style value", p)
+		case len(body) < 40:
+			t.Fatalf("%s: body too short: %q", p, body)
+		}
+	}
+}
+
+func TestEmptyStore(t *testing.T) {
+	cfg := &Config{Title: "test", AgentURL: "https://a", AgentToken: "x", Secret: []byte("s"), Version: "t"}
+	s, err := newServer(cfg, NewStore(), assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/f/metrics", "/f/containers", "/f/procs", "/f/alerts", "/f/events"} {
+		w := httptest.NewRecorder()
+		s.routes(assets).ServeHTTP(w, httptest.NewRequest(http.MethodGet, p, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s with no snapshot: status %d", p, w.Code)
+		}
+	}
+}
+
+func TestAuthAndWebhook(t *testing.T) {
+	h := testServer(t, "pw")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("unauthenticated page: want redirect, got %d", w.Code)
+	}
+	w = httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/f/metrics", nil)
+	r.Header.Set("HX-Request", "true")
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized || w.Header().Get("HX-Redirect") != "/login" {
+		t.Fatalf("unauthenticated fragment: got %d %q", w.Code, w.Header().Get("HX-Redirect"))
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/hooks/wrong/alert", strings.NewReader(sampleAlert)))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("webhook with wrong token: got %d", w.Code)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/hooks/hook/alert", strings.NewReader(sampleAlert)))
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("webhook: got %d", w.Code)
+	}
+}

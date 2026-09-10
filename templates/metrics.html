@@ -1,0 +1,101 @@
+{{define "metrics"}}
+<header class="topbar">
+  <div class="idblock">
+    <span class="dot {{if not .Conn.Up}}crit{{else if .Stale}}warn{{else}}ok{{end}}" aria-hidden="true"></span>
+    <div>
+      <h1>{{if .Have}}{{.Host.Hostname}}{{else}}Waiting for the agent{{end}}</h1>
+      <p class="muted">
+        {{if .Have}}Up {{uptime .Host.Uptime}} · {{.Host.Cores}} cores · {{.Running}} of {{.Containers}} containers running{{else}}No snapshot yet{{end}}
+      </p>
+    </div>
+  </div>
+  <div class="chips">
+    {{if gt .Crit 0}}<span class="chip crit">{{.Crit}} critical</span>{{end}}
+    {{if gt .Firing 0}}<span class="chip warn">{{.Firing}} firing</span>{{else}}<span class="chip ok">No alerts</span>{{end}}
+    <span class="chip {{if not .Conn.Up}}crit{{else if .Stale}}warn{{else}}ok{{end}}">
+      {{if .Conn.Up}}{{if eq .Conn.Source "ws"}}Live{{else}}Polling{{end}}{{else}}Offline{{end}}
+    </span>
+    {{if .Have}}<span class="chip" title="Agent clock {{.Frame}}. Measured frame interval {{.Interval}}.">{{.Age}}</span>{{end}}
+    <span class="seg" role="group" aria-label="Chart range">
+      {{range $r := .Ranges}}
+      <button type="button" class="{{if eq $.Range $r}}on{{end}}" hx-get="/f/metrics?range={{$r}}" hx-target="#metrics">{{$r}}</button>
+      {{end}}
+    </span>
+  </div>
+</header>
+
+{{if not .Conn.Up}}<p class="banner crit">Agent is not connected. {{.Conn.Err}}</p>{{end}}
+{{if and .Conn.Up .Stale}}<p class="banner warn">Data is stale. The last frame came {{.Age}}.</p>{{end}}
+{{if and (not .Have) .Conn.Up}}<p class="banner warn">The agent has no snapshot yet. It sends the first one after one interval.</p>{{end}}
+
+{{if .Have}}
+<div class="cards">
+
+  <article class="card">
+    <div class="chead"><h3>CPU</h3><span class="big {{level .CPU.Total 70.0 90.0}}">{{n1 .CPU.Total}}<small>%</small></span></div>
+    {{spark "cpu" 100.0 .CPUHist}}
+    <div class="cores" aria-label="Use per core">
+      {{range .CPU.PerCore}}<i style="height:{{w .}}" title="{{n1 .}}%"></i>{{end}}
+    </div>
+    <p class="sub muted">Machine average across {{len .CPU.PerCore}} cores</p>
+  </article>
+
+  <article class="card">
+    <div class="chead"><h3>Memory</h3><span class="big {{.MemLevel}}">{{n1 .Mem.UsedPct}}<small>%</small></span></div>
+    {{spark "mem" 100.0 .MemHist}}
+    <div class="bar {{.MemLevel}}"><i style="width:{{w .Mem.UsedPct}}"></i></div>
+    <dl class="kv">
+      <div><dt>Available</dt><dd>{{bytes .Mem.Available}} · {{n0 .AvailPct}}%</dd></div>
+      <div><dt>Used</dt><dd>{{bytes .Mem.Used}} of {{bytes .Mem.Total}}</dd></div>
+      <div><dt>Cache</dt><dd>{{bytes .Mem.Cached}}</dd></div>
+      <div><dt>Free</dt><dd>{{bytes .Mem.Free}}</dd></div>
+      <div><dt>Swap</dt><dd>{{if gt .Mem.SwapTotal 0}}{{bytes .Mem.SwapUsed}} · {{n0 .SwapPct}}%{{else}}not configured{{end}}</dd></div>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="chead"><h3>Load</h3><span class="big {{.LoadLevel}}">{{n2 .Host.Load1}}</span></div>
+    {{spark "load" 0.0 .LoadHist}}
+    <div class="bar {{.LoadLevel}}"><i style="width:{{w .LoadPct}}"></i></div>
+    <dl class="kv">
+      <div><dt>1 / 5 / 15 min</dt><dd>{{n2 .Host.Load1}} · {{n2 .Host.Load5}} · {{n2 .Host.Load15}}</dd></div>
+      <div><dt>Alert line</dt><dd>{{n1 .LoadMax}} = cores × 1.5</dd></div>
+    </dl>
+  </article>
+
+  <article class="card">
+    <div class="chead"><h3>Network</h3><span class="big">{{rate .RxBps}}</span></div>
+    <div class="netspark">{{spark "rx" .NetMax .RxHist}}{{spark "tx" .NetMax .TxHist}}</div>
+    <dl class="kv">
+      {{range .Nets}}<div><dt>{{.Iface}}</dt><dd>{{rate .RxBps}} in · {{rate .TxBps}} out</dd></div>
+      <div><dt>{{.Iface}} since boot</dt><dd>{{bytes .RxTotal}} in · {{bytes .TxTotal}} out</dd></div>{{end}}
+    </dl>
+  </article>
+
+</div>
+
+<div class="card wide">
+  <div class="chead"><h3>Disks</h3><span class="muted sub">Rates are the average over the last interval</span></div>
+  <div class="tablewrap">
+    <table class="tbl">
+      <thead><tr><th>Mount</th><th>Device</th><th class="num">Used</th><th class="bar-col">Fill</th><th class="num" title="Total minus used. The filesystem reserve makes this a little larger than the free space df reports.">Unused</th><th class="num">Read</th><th class="num">Write</th></tr></thead>
+      <tbody>
+        {{range .Disks}}
+        <tr>
+          <td class="mono">{{.Mount}}</td>
+          <td class="mono muted">{{.Device}}</td>
+          <td class="num">{{bytes .Used}} / {{bytes .Total}}</td>
+          <td class="bar-col"><div class="bar {{.Level}}"><i style="width:{{w .UsedPct}}"></i></div><span class="pct {{.Level}}">{{n1 .UsedPct}}%</span></td>
+          <td class="num">{{bytes (sub .Total .Used)}}</td>
+          <td class="num">{{rate .ReadBps}}</td>
+          <td class="num">{{rate .WriteBps}}</td>
+        </tr>
+        {{else}}
+        <tr><td colspan="7" class="muted">No mounts reported.</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+{{end}}
