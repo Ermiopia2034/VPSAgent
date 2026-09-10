@@ -70,6 +70,17 @@ wrong age.
 6. **`containers: []` is ambiguous** (doc section 5). It can mean "no containers" or "the
    Docker socket is unreachable". The panel shows both readings.
 
+7. **Exit code 143 is not a crash.** 143 is 128+15, which is SIGTERM. A container that
+   obeys a stop request reports 143, not 0. The Docker event feed shows those as
+   "stopped, SIGTERM" in amber. The `container_crash` alert still arrives, because the
+   agent rule fires on any non-zero exit and the alert text comes from the agent. If those
+   alerts are noise, ops can add the container names to `IGNORE_CONTAINERS`, or the rule
+   needs a change in the agent.
+8. **The connection label follows the data, not the dial.** The first paint uses
+   `GET /snapshot`, which can finish after the socket opens. The label is set on each frame
+   received, so a late fallback cannot leave the header on `Polling` while the socket is
+   healthy.
+
 ## Open points, in order of value
 
 1. **Long history.** Add a small time series store (SQLite or VictoriaMetrics) and a

@@ -661,11 +661,15 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		case "container.start":
 			v.Class = "ok"
 		case "container.die":
-			// exit code 0 is a clean stop, not a failure.
-			if code != "" && code != "0" {
-				v.Class, v.Note = "crit", "exit "+code
-			} else {
+			// Exit code 0 is a clean stop. 143 is 128+15, which is SIGTERM:
+			// the container obeyed a stop request, so it is not a crash.
+			switch code {
+			case "", "0":
 				v.Note = "clean stop"
+			case "143":
+				v.Class, v.Note = "warn", "stopped, SIGTERM"
+			default:
+				v.Class, v.Note = "crit", "exit "+code
 			}
 		case "container.kill":
 			v.Class, v.Note = "warn", "signal "+e.Attrs["signal"]

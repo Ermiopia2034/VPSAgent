@@ -79,6 +79,9 @@ func stream(ctx context.Context, cfg *Config, st *Store) (bool, error) {
 		if err != nil {
 			return true, err
 		}
+		// The source follows the data, not the dial: a late REST fallback
+		// must not leave the label on "rest" while the socket is healthy.
+		st.SetUp("ws")
 		handleFrame(data, st, "ws")
 	}
 }
