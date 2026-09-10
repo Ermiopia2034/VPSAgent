@@ -135,4 +135,16 @@ func TestAuthAndWebhook(t *testing.T) {
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("webhook: got %d", w.Code)
 	}
+	// The agent may post the alert without the "type" field.
+	noType := `{"ts":1789065476150,"rule":"mem_low","key":"mem_low","severity":"warn","msg":"memory low","firing":true}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/hooks/hook/alert", strings.NewReader(noType)))
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("webhook without type: got %d", w.Code)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/hooks/hook/alert", strings.NewReader(`{"hello":1}`)))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("webhook with junk: got %d", w.Code)
+	}
 }

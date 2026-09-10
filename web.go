@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"html/template"
 	"io"
@@ -268,7 +269,16 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad body", http.StatusBadRequest)
 		return
 	}
-	handleFrame(b, s.st, "webhook")
+	// This path carries alerts only, so a payload without a "type" field is
+	// still an alert. Decoding it directly removes that dependency.
+	var a Alert
+	if json.Unmarshal(b, &a) != nil || a.Rule == "" {
+		log.Printf("webhook: payload is not an alert (%d bytes)", len(b))
+		http.Error(w, "not an alert", http.StatusBadRequest)
+		return
+	}
+	s.st.PutAlert(a, "webhook")
+	log.Printf("webhook: %s %s firing=%v", a.Rule, a.Key, a.Firing)
 	w.WriteHeader(http.StatusNoContent)
 }
 

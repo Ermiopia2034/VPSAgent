@@ -56,7 +56,9 @@ wrong age.
 
 1. **The websocket is not a reliable alert path** (doc section 4). A webhook receiver is
    included: `POST /hooks/{WEBHOOK_TOKEN}/alert`. It is off until `WEBHOOK_TOKEN` is set.
-   The alert panel shows a note while it is off.
+   The alert panel shows a note while it is off. That path decodes the body as an alert
+   directly, because a webhook payload does not have to carry the `type` field, and it
+   writes one log line for each alert it accepts. The agent variable is `WEBHOOK_URL`.
 2. **An empty `DASH_PASSWORD` leaves the dashboard open.** The server writes a warning line
    at start, because the data includes command lines and container names for the whole
    server. Sign in attempts are limited to 10 failures per IP per 5 minutes.
