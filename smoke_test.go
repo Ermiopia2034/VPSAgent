@@ -128,11 +128,25 @@ func TestAuthFailed(t *testing.T) {
 }
 
 // redesign-plan.md M2: the dev page renders, and the import map gives graphs.js the version.
+// M8 keeps the page, so it has to keep working. No eye looks at it between redesigns, and a
+// renamed export of graphs.js would break it in silence, so the imports are checked here.
 func TestDevGraphs(t *testing.T) {
 	w := httptest.NewRecorder()
 	testServer(t, "").ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/dev/graphs", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `{"/static/graphs.js": "/static/graphs.js?v=test"}`) {
 		t.Fatalf("dev page: status %d, or graphs.js has no version in the import map", w.Code)
+	}
+	dev, _ := fs.ReadFile(assets, "static/graphs-dev.js")
+	graphs, _ := fs.ReadFile(assets, "static/graphs.js")
+	m := regexp.MustCompile(`import \{([^}]*)\} from "\./graphs\.js"`).FindSubmatch(dev)
+	if m == nil {
+		t.Fatal("graphs-dev.js does not import from graphs.js")
+	}
+	for _, name := range strings.Split(string(m[1]), ",") {
+		name = strings.TrimSpace(name)
+		if !regexp.MustCompile(`export (class|function|const) ` + name + `\b`).Match(graphs) {
+			t.Errorf("graphs-dev.js imports %s, which graphs.js does not export", name)
+		}
 	}
 }
 

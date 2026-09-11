@@ -12,8 +12,8 @@ model that the API doc asks for in section 2.
 
 ## Redesign
 
-The interface is being rebuilt to [design.md](design.md), in the order of
-[redesign-plan.md](redesign-plan.md).
+The interface follows [design.md](design.md). It was rebuilt in the order of
+[redesign-plan.md](redesign-plan.md), M0 to M8, and all of it is on `main`.
 
 **htmx stays** (design.md section 14). The round trip from Addis to the server in Germany
 is 183 ms on average and 260 ms at worst. That is fast enough to send sort, filter and
@@ -86,7 +86,7 @@ Alerts from both paths merge on the alert `key`, so nothing appears twice. The a
 history, so this server writes each event and alert to `DATA_DIR/history.jsonl`. Activity,
 Alerts and the inspector read it, and it survives a restart.
 
-## Local use
+## Development
 
 ```bash
 export AGENT_URL=https://agent.gafattechnologies.com
@@ -95,8 +95,17 @@ go test ./...
 go run .          # http://localhost:8080
 ```
 
-Without an agent token, use the fixture: `FIXTURE=testdata/snapshot.json go run .` The
-fixture is one frame, so the header says stale after two intervals.
+**The fixture.** Without an agent token, run `FIXTURE=testdata/snapshot.json go run .` The
+views then show that file and the agent is not used. The fixture is one frame, so the header
+says stale after two intervals. `testdata/snapshot.json` is synthetic and holds one container
+for each status glyph. Do not commit a real capture: it carries every command line of the
+server.
+
+**The dot graph page.** `GET /dev/graphs` draws each graph of design.md section 3 against
+synthetic data at the 2 s cadence, with 40 sparklines and a frame rate counter. It was the exit
+check of M2 and it is kept, because a graph is easier to judge against a ramp, a sawtooth, a
+spike, a flatline and gaps than against a quiet server. It needs a session and it is not in the
+nav.
 
 ## HTTP endpoints
 
@@ -113,6 +122,21 @@ fixture is one frame, so the header says stale after two intervals.
 | `GET /healthz` | liveness, no authentication |
 | `POST /hooks/{token}/alert` | webhook receiver |
 | `GET,POST /login`, `POST /logout` | session |
+
+## Rollback
+
+The live socket sends one table row, not the table (see [docs/NOTES.md](docs/NOTES.md), "Live
+data"). A fault there can show under real load only. While the fix is made, deploy commit
+`725c4ca`, the last commit before the redesign:
+
+1. In Coolify open the resource, then **Deployments**, and redeploy the deployment of
+   `725c4ca`. If there is none, set the commit or branch of the resource to `725c4ca`, deploy,
+   and set it back to `main` after the fix.
+2. That commit reads the same environment variables, so nothing needs a change.
+
+It never opens `DATA_DIR/history.jsonl`, so every entry written before it stays and a deploy of
+`main` shows them again. That build keeps events and alerts in memory only, so the history has
+a gap for the length of the rollback.
 
 ## Limits
 

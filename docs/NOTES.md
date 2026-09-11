@@ -329,6 +329,28 @@ stopped glyph and the lost ink of section 8. The palette itself did not change.
 which is 1.7:1 against its ground, so it takes the accent ring of every other control beside it.
 The sign in field had `outline: none` and now uses the ring.
 
+## Cleanup (M8)
+
+**The dev pages stay.** redesign-plan.md M8 gives the choice of deleting them or keeping them
+behind a route. `/dev/graphs` and `FIXTURE` are kept, because a graph is judged against a ramp,
+a sawtooth, a spike, a flatline and gaps, not against a quiet server, and the next change to
+graphs.js would write that page again from nothing. Both need a session, the page is not in the
+nav, and it costs 26 lines of template, 85 lines of script and 7 lines of app.css.
+`TestDevGraphs` also checks that graphs-dev.js imports only what graphs.js exports: no eye looks
+at that page between redesigns, so a renamed export would break it in silence.
+
+**The rollback target is `725c4ca`**, the last commit before the redesign, for a live data fault
+that shows under real load only (the row diff of M3). It reads the same environment variables,
+so a deploy of it needs no change, and the `/data` volume is simply unused. The README has the
+steps.
+
+**A rollback leaves a gap in the history.** `725c4ca` has no history file. It never opens
+`DATA_DIR/history.jsonl`, so every entry written before it stays and a deploy of `main` shows
+them again, but the events and alerts of the rollback window are only in memory and go with the
+container. The alert webhook posts to the old build as well, so an alert of that window is seen
+and then lost. That is the cost of the rollback, and it is why the fix comes back to `main`
+quickly.
+
 ## Flags raised, and what was done
 
 Items 1 to 8 were done in the dashboard before the redesign. M0 removed its templates, the
@@ -485,6 +507,9 @@ for M1, M3 and M5 to read.
     token of the doc needs the doc to change first.
 52. **The motion of section 10 is now complete.** Flag 40 said the inspector slide waits for
     M7. It is in, and the budget has a test.
+53. **A rollback to `725c4ca` loses the history of its window.** redesign-plan.md M8 names that
+    commit for a live data fault, and does not say what the history file does. See "Cleanup
+    (M8)".
 
 ## Open points, in order of value
 
