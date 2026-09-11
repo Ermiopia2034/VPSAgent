@@ -131,6 +131,9 @@ func (s *Server) routes(assets fs.FS) http.Handler {
 	mux.HandleFunc("POST /login", s.loginPost)
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("POST /hooks/{token}/alert", s.webhook)
+	mux.HandleFunc("GET /dev/graphs", s.guard(func(w http.ResponseWriter, r *http.Request) {
+		s.render(w, "dev", map[string]any{"Cfg": s.cfg}) // the dot graph dev page, redesign-plan.md M2
+	}))
 	for _, v := range views {
 		pattern := "GET " + v.Path
 		if v.Path == "/" {

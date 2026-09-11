@@ -114,6 +114,15 @@ func TestEmptyStore(t *testing.T) {
 	}
 }
 
+// redesign-plan.md M2: the dev page renders, and the import map gives graphs.js the version.
+func TestDevGraphs(t *testing.T) {
+	w := httptest.NewRecorder()
+	testServer(t, "").ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/dev/graphs", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `{"/static/graphs.js": "/static/graphs.js?v=test"}`) {
+		t.Fatalf("dev page: status %d, or graphs.js has no version in the import map", w.Code)
+	}
+}
+
 // design.md section 2: tokens.css is the only file that names a colour or a font size.
 func TestTokensOnly(t *testing.T) {
 	hard := regexp.MustCompile(`#|rgba?\(|hsla?\(|(font-size|line-height):\s*[^v\s]`)

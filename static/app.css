@@ -13,7 +13,7 @@ body {
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
-h1, p { margin: 0; }
+h1, h2, p { margin: 0; }
 a { color: inherit; text-decoration: none; }
 button, input { font: inherit; color: inherit; }
 button { padding: 0; border: 0; background: none; cursor: pointer; }
@@ -22,6 +22,7 @@ small { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--t
 .mono { font-family: var(--mono); font-size: var(--fs-mono); line-height: var(--lh-mono); }
 .dim { color: var(--text-2); }
 .page-title { font-size: var(--fs-page); line-height: var(--lh-page); font-weight: 500; }
+.section-title { font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 500; }
 .icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 /* A status dot, filled or a ring. A word always sits beside it. */
@@ -111,10 +112,26 @@ td.c-image, td.c-command, .c-state, .c-health, .c-up, .c-pid, .c-user, .c-thread
 .c-memory { width: 144px; }
 .c-up, .c-threads { width: 72px; }
 
+/* Dot graphs, design.md section 3. CSS sets the size of each canvas, both width and height,
+   and graphs.js fits the grid of 2px dots on a 4px pitch into it: 30px is 8 rows, 38px is 10. */
+canvas { display: block; width: 100%; }
+canvas.spark { height: 30px; }
+canvas.mirror, canvas.meter { height: 38px; }
+canvas.meter { width: 2px; }
+canvas.bar { height: 4px; }
+
+/* The dot graph dev page, /dev/graphs */
+.dev section { display: grid; gap: var(--s3); margin-top: var(--s6); }
+.dev figure { display: grid; gap: var(--s2); margin: 0; }
+.dev figcaption { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-2); }
+.dev-row { display: grid; grid-template-columns: repeat(auto-fill, 240px); gap: var(--s4) var(--s6); }
+.dev-row.cores { grid-template-columns: repeat(auto-fill, 14px); column-gap: 0; }
+.dev-row.cores figure { justify-items: center; }
+
 .center { display: grid; place-items: center; }
 .login { display: grid; gap: var(--s3); width: 320px; max-width: calc(100% - 2 * var(--s4)); padding: var(--s6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
 .login label { color: var(--text-2); }
 .login input { height: var(--row-h); padding: 0 var(--s2); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); }
 .login input:focus { outline: none; border-color: var(--border-strong); }
-.btn { height: var(--row-h); border-radius: var(--radius); background: var(--accent); color: var(--canvas); font-weight: 500; }
+.btn { height: var(--row-h); padding: 0 var(--s3); border-radius: var(--radius); background: var(--accent); color: var(--canvas); font-weight: 500; }
 .err { color: var(--crit); }

@@ -26,8 +26,31 @@ read CSS variables.
 served from `/static/fonts` with the OFL licence. Their digits are already equal width, so
 numbers do not move when they change.
 
-**Graphs are drawn in the browser.** The dot graphs of design.md section 3 are canvas. The
-old SVG sparklines were removed with the old templates.
+**Graphs are drawn in the browser** (M2). `static/graphs.js` draws the four graphs of
+design.md section 3 on canvas: `sparkline`, `mirror`, `meter` and `bar`. Each reads a `Ring`
+(the last values of one series) and the colours of tokens.css. `mount(canvas, graph)` draws
+a graph, and `paint(canvas)` draws it again on the next animation frame. A change of size or
+theme draws it again at once. CSS sets the width and height of each canvas, and the dot grid
+follows: 30px is 8 rows, 38px is 10, and each 4px of width is one more frame of history.
+
+**One ring per series, not per graph.** design.md section 14 gives each graph its own ring.
+But the cpu of one container shows in its row and in the inspector at two widths, so one ring
+feeds both, and each graph draws the newest values that fit.
+
+**Scale and threshold.** A sparkline scales to `max`, or to the highest value in view if that
+is higher. A percentage uses `max: 100`, a rate scales to its peak. The colour of a value dot
+comes from the value in its own column, so a spike stays crit until it scrolls off.
+
+**One canvas per core.** A meter is one column (design.md section 3). Six cores are six
+canvases, and CSS puts them 14px apart. A meter lights `round(pct / 10)` rows, so a core at
+95 % or more lights row 10, in crit.
+
+**The mirrored sparkline draws no centre line.** Row 0 of receive and row 0 of transmit are
+the two middle rows. A zero rate is a band of dots at the centre, and a gap is empty.
+
+**The dev page.** `/dev/graphs` shows each graph against synthetic data at the 2 s cadence:
+a ramp, a sawtooth, a spike, a flatline, gaps, and 40 sparklines. It shows the frame rate and
+the slowest frame, for the exit check of M2. It is not in the nav.
 
 **History is in memory only.** 900 snapshots, about 30 minutes. A restart clears it. The
 agent has no history either. A longer history needs a time series database; that is a new
@@ -142,6 +165,19 @@ for M1, M3 and M5 to read.
     files are `apidoc.md` and `design.md`.
 14. **Byte format.** design.md section 12 shows "429 MiB" and "5.7 GiB". Sizes below GiB have
     no decimal. Sizes from GiB up have one, and a `.0` is removed ("2 GiB").
+15. **A meter row that is not lit.** design.md section 3 does not say how it looks. If it
+    shows nothing, an idle core has no column at all. It uses `border`, the track colour of
+    the segmented bar.
+16. **The agent sends no buffers.** design.md section 3 gives the memory bar used, cached and
+    buffers. `mem` has `cached` only, so the memory bar has two segments. The bar stops at
+    the end of its track, because `used` plus `cached` can be more than `total`.
+17. **A module that another module imports gets no `?v=`.** Static files are cached for a day,
+    so after a deploy a browser can run a new `app.js` with an old `graphs.js`. The head has
+    an import map that adds the version to `/static/graphs.js`. A new shared module needs a
+    line there.
+18. **Meter labels.** design.md section 3 puts the meters 14px apart, with C0 to C5 under
+    them. A "C0" label in the small size is about 13.5px wide, so the labels touch. A label
+    shows the core number only, and the title of the block says what the numbers are.
 
 ## Open points, in order of value
 

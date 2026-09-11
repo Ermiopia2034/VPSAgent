@@ -83,6 +83,7 @@ Without an agent token, use the fixture: `FIXTURE=testdata/snapshot.json go run 
 |---|---|
 | `GET /`, `/containers`, `/processes`, `/activity`, `/alerts` | the views, each a full page |
 | `GET /static/*` | stylesheets, scripts and fonts |
+| `GET /dev/graphs` | the dot graphs against synthetic data, for development (redesign-plan.md M2) |
 | `GET /healthz` | liveness, no authentication |
 | `POST /hooks/{token}/alert` | webhook receiver |
 | `GET,POST /login`, `POST /logout` | session |

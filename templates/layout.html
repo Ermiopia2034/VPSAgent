@@ -18,6 +18,8 @@
   } catch {}
 }
 </script>
+{{/* A module that another module imports gets no ?v= from its importer. The map adds it, so a deploy does not pair a new script with a cached module. */}}
+<script type="importmap">{"imports": {"/static/graphs.js": "/static/graphs.js?v={{.Cfg.Version}}"}}</script>
 {{end}}
 
 {{define "layout"}}<!doctype html>

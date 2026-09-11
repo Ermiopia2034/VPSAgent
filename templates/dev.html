@@ -1,0 +1,26 @@
+{{/* The dot graph dev page, redesign-plan.md M2. static/graphs-dev.js fills it. It is not in the nav. */}}
+{{define "dev"}}<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<title>Dot graphs · {{.Cfg.Title}}</title>
+<script src="/static/app.js?v={{.Cfg.Version}}" type="module"></script>
+<script src="/static/graphs-dev.js?v={{.Cfg.Version}}" type="module"></script>
+</head>
+<body>
+<main class="main dev">
+  <div class="view-head">
+    <div>
+      <h1 class="page-title">Dot graphs</h1>
+      <p class="note">Synthetic data, one frame each 2 s. <span id="fps"></span></p>
+    </div>
+    <button type="button" class="btn" data-action="theme">Theme</button>
+  </div>
+  <section><h2 class="section-title">Sparkline</h2><div id="sparklines" class="dev-row"></div><div id="wide"></div></section>
+  <section><h2 class="section-title">Mirrored sparkline</h2><div id="mirrors" class="dev-row"></div></section>
+  <section><h2 class="section-title">Meter</h2><div id="meters" class="dev-row cores"></div></section>
+  <section><h2 class="section-title">Segmented bar</h2><div id="bars" class="dev-row"></div></section>
+  <section><h2 class="section-title">40 sparklines</h2><div id="many" class="dev-row"></div></section>
+</main>
+</body>
+</html>{{end}}
