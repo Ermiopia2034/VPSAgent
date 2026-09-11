@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The payload from apidoc.md section 3.1, unchanged.
@@ -41,7 +42,7 @@ func loaded(t *testing.T) *Store {
 			t.Fatalf("frame not accepted: %.40s", f)
 		}
 	}
-	st.SetUp("ws")
+	st.SetUp()
 	return st
 }
 
@@ -111,6 +112,19 @@ func TestEmptyStore(t *testing.T) {
 		if w.Code != want {
 			t.Fatalf("%s with no snapshot: status %d, want %d", p, w.Code, want)
 		}
+	}
+}
+
+// design.md section 8: a 401 from the agent replaces main with the message and Retry, and
+// main does not poll.
+func TestAuthFailed(t *testing.T) {
+	st := NewStore()
+	st.SetDown("handshake 401", time.Time{}, true)
+	s, _ := newServer(&Config{Title: "test", Secret: []byte("s"), Version: "t"}, st, assets)
+	w := httptest.NewRecorder()
+	s.routes(assets).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/containers", nil))
+	if b := w.Body.String(); !strings.Contains(b, "could not authenticate") || !strings.Contains(b, "/reconnect") || strings.Contains(b, "every 3s") {
+		t.Fatalf("auth page, status %d: %s", w.Code, b)
 	}
 }
 

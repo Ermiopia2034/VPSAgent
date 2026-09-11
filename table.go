@@ -3,7 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
-	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -13,6 +13,7 @@ import (
 // Table is the one table grammar of design.md section 5.2. A view turns its data into rows
 // of cells, so the template and the sort do not know containers from processes.
 type Table struct {
+	ID    string // the tbody is rows-ID, and each row ID-key: the swap targets of design.md section 14
 	Cols  []Col
 	Rows  []Row
 	Sort  string // key of the sorted column
@@ -26,14 +27,34 @@ type Col struct {
 }
 
 type Row struct {
+	ID    string // set by key
 	Key   string // container id or pid
 	Glyph string // status glyph, empty for none
 	Cells []Cell
 }
 
 type Cell struct {
-	Text, Title, Class string
-	Num                float64
+	Col, Text, Title, Class string
+	Series                  string // a graph series drawn in the cell, see live.js
+	Num                     float64
+}
+
+// key gives each row its element id and each cell its column, after the table has its ID.
+func (t *Table) key() {
+	for i, r := range t.Rows {
+		t.Rows[i].ID = t.ID + "-" + r.Key
+		for j := range r.Cells {
+			r.Cells[j].Col = t.Cols[j].Key
+		}
+	}
+}
+
+// By is the applied sort, as in the URL.
+func (t Table) By() string {
+	if t.Desc {
+		return "-" + t.Sort
+	}
+	return t.Sort
 }
 
 // order sorts the rows on a value such as "-cpu" (descending) or "name". A value that names
@@ -84,15 +105,10 @@ type seg struct {
 	N   int
 }
 
-// list builds a table view from the URL, which carries the filter, the state and the sort
-// (design.md section 14). A sort in the URL is saved in a cookie, and a URL without one
-// uses the cookie, so the choice survives a reload.
-func list(w http.ResponseWriter, r *http.Request, v view, snap *Snapshot) *listVM {
-	qs := r.URL.Query()
+// list builds a table view from the query of its URL: the filter, the state and the sort
+// (design.md section 14). The page and the live socket both build it, see pageData.
+func list(v view, snap *Snapshot, qs url.Values) *listVM {
 	l := &listVM{Q: strings.TrimSpace(qs.Get("q"))}
-	if snap == nil {
-		snap = &Snapshot{}
-	}
 	def := "-cpu"
 	if v.Key == "processes" {
 		l.Table, def = processTable(snap, l.Q), "-memory"
@@ -102,19 +118,18 @@ func list(w http.ResponseWriter, r *http.Request, v view, snap *Snapshot) *listV
 	} else {
 		l.Table, l.Segs, l.State = containerTable(snap, l.Q, qs.Get("state"))
 	}
-	if snap.TS == 0 {
-		l.Empty = "No snapshot from the agent yet."
-	}
-	sort := qs.Get("sort")
-	if c, err := r.Cookie("sort-" + v.Key); sort == "" && err == nil {
-		sort = c.Value
-	}
-	sort = l.order(sort, def)
-	if qs.Has("sort") {
-		http.SetCookie(w, &http.Cookie{Name: "sort-" + v.Key, Value: sort, Path: "/", MaxAge: 365 * 86400,
-			HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	}
+	l.order(qs.Get("sort"), def)
+	l.key()
 	return l
+}
+
+// URL is the canonical URL of what the view shows. The live socket renders from it.
+func (l *listVM) URL(v view) string {
+	q := url.Values{"q": {l.Q}, "sort": {l.By()}}
+	if l.State != "" {
+		q.Set("state", l.State)
+	}
+	return v.Path + "?" + q.Encode()
 }
 
 // match reports whether a field contains q, ignoring case.
@@ -138,7 +153,7 @@ var stateFilters = []struct {
 // containerTable returns the rows that match q and state, the counts for the state control,
 // which ignore q, and the state it applied.
 func containerTable(snap *Snapshot, q, state string) (Table, []seg, string) {
-	t := Table{Empty: "No containers match this filter.", Cols: []Col{{"name", false}, {"image", false},
+	t := Table{ID: "containers", Empty: "No containers match this filter.", Cols: []Col{{"name", false}, {"image", false},
 		{"state", false}, {"health", false}, {"cpu", true}, {"memory", true}, {"up", true}}}
 	if len(snap.Containers) == 0 {
 		t.Empty = "No containers reported. The agent may not have access to the Docker socket."
@@ -164,11 +179,11 @@ func containerTable(snap *Snapshot, q, state string) (Table, []seg, string) {
 		}
 		code := 0
 		fmt.Sscanf(c.Status, "Exited (%d)", &code)
-		cpu, mem := fmt.Sprintf("%.1f%%", c.CPUPct), ""
+		cpu, mem := Cell{Text: fmt.Sprintf("%.1f%%", c.CPUPct), Num: c.CPUPct, Series: "c-" + c.ID}, ""
 		if c.State == "exited" {
-			cpu = fmt.Sprintf("code %d", code)
+			cpu = Cell{Text: fmt.Sprintf("code %d", code)}
 		} else if c.State != "running" {
-			cpu = ""
+			cpu = Cell{}
 		}
 		if c.MemUsed > 0 {
 			mem = fmtBytes(c.MemUsed)
@@ -184,7 +199,7 @@ func containerTable(snap *Snapshot, q, state string) (Table, []seg, string) {
 		up, sec := age(c.Status)
 		t.Rows = append(t.Rows, Row{Key: c.ID, Glyph: glyph(c, code), Cells: []Cell{name,
 			{Text: c.Image, Title: c.Image}, {Text: c.State}, {Text: c.Health},
-			{Text: cpu, Num: c.CPUPct}, {Text: mem, Num: float64(c.MemUsed)}, {Text: up, Num: sec}}})
+			cpu, {Text: mem, Num: float64(c.MemUsed)}, {Text: up, Num: sec}}})
 	}
 	return t, segs, in.Key
 }
@@ -266,7 +281,7 @@ func age(status string) (string, float64) {
 var digits = regexp.MustCompile(`^\d+$`)
 
 func processTable(snap *Snapshot, q string) Table {
-	t := Table{Empty: "No processes match this filter.", Cols: []Col{{"pid", true}, {"name", false},
+	t := Table{ID: "processes", Empty: "No processes match this filter.", Cols: []Col{{"pid", true}, {"name", false},
 		{"user", false}, {"cpu", true}, {"memory", true}, {"threads", true}, {"command", false}}}
 	ps := slices.Clone(snap.Procs)
 	slices.SortFunc(ps, func(a, b Proc) int { return cmp.Or(strings.Compare(a.Name, b.Name), cmp.Compare(a.PID, b.PID)) })

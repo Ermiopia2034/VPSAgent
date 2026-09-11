@@ -39,20 +39,25 @@ func runAgent(ctx context.Context, cfg *Config, st *Store) {
 		if opened {
 			attempt = 0
 		}
-		st.SetDown(errText(err))
+		var next <-chan time.Time // nil after a 401 or 403: only Retry dials again
 		if d, ok := err.(*dialErr); ok && (d.status == 401 || d.status == 403) {
 			// A wrong token or a rejected origin never heals by retrying.
+			st.SetDown(errText(err), time.Time{}, true)
 			log.Printf("agent: %v - stopped, fix AGENT_TOKEN or ask ops for the origin allowlist", err)
-			return
+		} else {
+			wait := backoff(attempt)
+			attempt++
+			st.SetDown(errText(err), time.Now().Add(wait), false)
+			log.Printf("agent: %v, retry in %s", errText(err), wait.Round(time.Second))
+			fetchSnapshot(ctx, cfg, st)
+			next = time.After(wait)
 		}
-		wait := backoff(attempt)
-		attempt++
-		log.Printf("agent: %v, retry in %s", errText(err), wait.Round(time.Second))
-		fetchSnapshot(ctx, cfg, st)
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-next:
+		case <-st.retry:
+			attempt = 0
 		}
 	}
 }
@@ -71,7 +76,7 @@ func stream(ctx context.Context, cfg *Config, st *Store) (bool, error) {
 	}
 	defer c.CloseNow()
 	c.SetReadLimit(maxFrame)
-	st.SetUp("ws")
+	st.SetUp()
 	log.Printf("agent: connected to %s", cfg.WSURL)
 	for {
 		rctx, rcancel := context.WithTimeout(ctx, readIdleTimeout)
@@ -80,15 +85,14 @@ func stream(ctx context.Context, cfg *Config, st *Store) (bool, error) {
 		if err != nil {
 			return true, err
 		}
-		// The source follows the data, not the dial: a late REST fallback
-		// must not leave the label on "rest" while the socket is healthy.
-		st.SetUp("ws")
 		handleFrame(data, st, "ws")
 	}
 }
 
 // fetchSnapshot is the fallback path for the first paint and for a blocked
 // socket. 503 means the agent has no snapshot yet, which is not an error.
+// It does not change the connection state: the header says reconnecting until
+// the socket is back.
 func fetchSnapshot(ctx context.Context, cfg *Config, st *Store) {
 	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -105,9 +109,8 @@ func fetchSnapshot(ctx context.Context, cfg *Config, st *Store) {
 	if resp.StatusCode != http.StatusOK {
 		return
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxFrame))
-	if err == nil && handleFrame(b, st, "rest") {
-		st.SetUp("rest")
+	if b, err := io.ReadAll(io.LimitReader(resp.Body, maxFrame)); err == nil {
+		handleFrame(b, st, "rest")
 	}
 }
 
@@ -123,7 +126,7 @@ func loadFixture(path string, st *Store) error {
 		return err
 	}
 	st.PutSnapshot(&s)
-	st.SetUp("rest")
+	st.SetUp()
 	return nil
 }
 

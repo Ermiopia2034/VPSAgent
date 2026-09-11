@@ -5,11 +5,12 @@ import (
 	"html/template"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Sizes use binary units to agree with df and docker stats, design.md section 12: whole
 // numbers below GiB ("429 MiB"), one decimal from GiB up ("5.7 GiB", "2 GiB"). Rates use
-// decimal units, which is how network speed is usually read.
+// decimal units with one decimal ("7.2 KB/s"), which is how network tools read them.
 func fmtBytes(b uint64) string {
 	units := []string{"B", "KiB", "MiB", "GiB", "TiB", "PiB"}
 	f, i := float64(b), 0
@@ -24,25 +25,29 @@ func fmtBytes(b uint64) string {
 }
 
 func fmtRate(bps float64) string {
-	const k = 1000.0
-	units := []string{"B/s", "kB/s", "MB/s", "GB/s"}
+	units := []string{"B/s", "KB/s", "MB/s", "GB/s"}
 	i := 0
-	for bps >= k && i < len(units)-1 {
-		bps /= k
+	for bps >= 1000 && i < len(units)-1 {
+		bps /= 1000
 		i++
 	}
-	return strconv.FormatFloat(bps, 'f', dec(bps), 64) + " " + units[i]
+	if i == 0 {
+		return fmt.Sprintf("%.0f B/s", bps)
+	}
+	return fmt.Sprintf("%.1f %s", bps, units[i])
 }
 
-func dec(f float64) int {
-	switch {
-	case f >= 100:
-		return 0
-	case f >= 10:
-		return 1
-	default:
-		return 2
+// ago is a past time as design.md section 12 writes it: relative under 24 h, absolute after.
+func ago(t time.Time) string {
+	switch d := time.Since(t); {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%d h", int(d.Hours()))
 	}
+	return t.Format("Jan 2 15:04")
 }
 
 func fmtUptime(sec uint64) string {

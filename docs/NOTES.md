@@ -52,14 +52,15 @@ the two middle rows. A zero rate is a band of dots at the centre, and a gap is e
 a ramp, a sawtooth, a spike, a flatline, gaps, and 40 sparklines. It shows the frame rate and
 the slowest frame, for the exit check of M2. It is not in the nav.
 
-**History is in memory only.** 900 snapshots, about 30 minutes. A restart clears it. The
-agent has no history either. A longer history needs a time series database; that is a new
-component, so it is not here.
+**History is in memory only.** The store keeps the last 150 graph frames, 5 minutes at 2 s,
+which is more than the widest graph shows. A restart clears it. The agent has no history
+either. A longer history needs a time series database; that is a new component, so it is not
+here.
 
 **Alerts merge on `key`.** Threshold rules are state rows, and they update in place until
 they resolve. One shot rules (`container_crash`, `container_oom`, `restart_loop`) never
-resolve, so they go to a feed with a timestamp. A resolved row disappears 30 minutes after
-it cleared.
+resolve, so they go to a feed with a timestamp. A resolved row disappears one hour after it
+cleared, because the Overview shows alerts resolved in the last hour.
 
 **Two CPU scales are kept apart.** `cpu.total` is 0..100 for the machine. A process or a
 container can show more than 100 %, because 100 % is one saturated core. The column
@@ -107,16 +108,71 @@ the container names in design.md. It has one container for each status glyph, a 
 an application container and a name collision. A real capture has every command line of the server, so do not commit
 one. Run `FIXTURE=<file> go run .` to see a capture locally.
 
-**Row parts that come later.** The cpu sparkline in container rows comes with M3 (M2 builds
-the graphs, M3 feeds them). The copy-id action on hover comes with the `c` key in M4.
+**Row parts that come later.** The copy-id action on hover comes with the `c` key in M4.
 
-**Nothing is hardcoded to 2 s.** The frame interval is measured from the timestamps of the
-last frames, and "stale" is three intervals, minimum 10 seconds. The doc says the agent
-cadence is a server setting.
+**Nothing is hardcoded to 2 s.** live.js measures the frame interval as the median of the
+last 9 `ts` differences. "Stale" is no frame for 2 intervals, and a `ts` gap over 1.5
+intervals is an empty column for each missing frame (design.md section 8). The doc says the
+agent cadence is a server setting.
 
 **Clock offset.** "12 m ago" uses the difference between the agent clock and this clock,
 measured once per snapshot, so a clock difference between the two hosts does not show as a
 wrong age.
+
+## Live data (M3)
+
+**One socket for each page.** `ws-connect` is on `body`, so a navigation or a history restore
+keeps it. The browser sends `"<seq> <url>"` when main or the table changes, where the URL is
+the `data-view` of what it shows. The server renders from that URL, not from the sort cookie,
+because the socket cannot see a cookie that was set after it opened. The server does not know
+what a new page holds, so after each such message it sends every region of the view again.
+
+**The server keeps what each browser shows** (`shown` in live.go) and sends only the regions
+that changed. The live regions are the elements with an id in the templates: the sidebar
+alerts row, the host, the four overview numbers, the network rates, swap, the container
+counts, the overview alerts, the segment counts, and each table row (`<table>-<container id
+or pid>`). A canvas stays outside the swapped element where it can. A row swap gives a new
+canvas, and live.js mounts it again on `htmx:load`.
+
+**Rows move without a new table body.** design.md does not say what a row-level swap does
+when the sort order changes, and a live cpu sort changes it often. The rows go in their own
+message (see flag 28), and each row fragment is a tbody wrapper: `delete:#<row id>` for a
+changed or gone row, then `beforeend:#rows-<table>` with the new row. A
+`<template id="rows-<table>-order" data-order="...">` follows, and live.js moves the rows that
+are out of place. Only a table that was or becomes empty swaps its whole body. A busy process
+row still changes in most frames, because its cpu value changes.
+
+**Fragments carry their view.** Each HTML message starts with `<!--seq-->`. live.js drops a
+message for an older seq, so a frame that was in flight during a sort, a filter or a
+navigation cannot undo the swap.
+
+**Graph frames are JSON on the same socket.** Each snapshot is one frame of named series
+(`cpu`, `load`, `rx`, `tx`, `mem`, `disk`, `swap`, `core<i>`, `c-<container id>`); a canvas
+names its series in `data-series`. The server sends the 150 frames it keeps when a socket
+opens, so the graphs are full at once, and live.js skips frames it has. The same messages
+carry the agent connection. The socket uses permessage-deflate, because frames repeat their
+keys.
+
+**Pause** is the live dot, a button, and `Space`. It drops HTML messages and stops painting;
+the rings still fill. Resume paints and asks for the view again, so the server sends every
+region.
+
+**The five states of the dot** (design.md section 8) cover two sockets: browser to dashboard,
+and dashboard to agent. Either one down reads "reconnecting in Ns", with the countdown of the
+one that is down. "Disconnected" is a 401 or 403 from the agent. Stale and reconnecting set
+`data-ink="off"` on `<html>`, and the values in main and the header go to `text-3`.
+
+**No page reads "Agent is starting" from a 503 alone.** The agent sends its cached snapshot as
+soon as a socket opens, so an open agent socket without a snapshot means the agent just
+started. With no agent socket and no snapshot, main says "Connecting to the agent." and the
+error. Both poll main every 3 s.
+
+**The two retry rules.** The upstream client retries network errors with backoff, and stops
+at 401 or 403. Retry on the page (`POST /reconnect`) dials once more. The browser socket uses
+the htmx extension reconnect, with the backoff of apidoc.md section 4.
+
+**Fixture mode shows "stale".** With `FIXTURE`, no frame follows the first, so the dot says
+stale after 2 intervals, which is true. Check live behaviour against the agent.
 
 ## Flags raised, and what was done
 
@@ -133,8 +189,8 @@ for M1, M3 and M5 to read.
    at start, because the data includes command lines and container names for the whole
    server. Sign in attempts are limited to 10 failures per IP per 5 minutes.
 3. **A blocked websocket would show an empty page.** The server falls back to
-   `GET /snapshot` while the socket is down, and the header says `Polling` instead of
-   `Live`.
+   `GET /snapshot` at each retry while the socket is down. That data shows, but the header
+   says reconnecting, because the socket is still down.
 4. **401 and 403 do not heal.** The doc says a wrong token or a rejected origin must not
    loop. The client stops, logs the cause, and the header shows the reason.
 5. **Disk "Unused" is not `df` "Avail".** The agent sends `total` and `used` only. The
@@ -148,10 +204,9 @@ for M1, M3 and M5 to read.
    agent rule fires on any non-zero exit and the alert text comes from the agent. If those
    alerts are noise, ops can add the container names to `IGNORE_CONTAINERS`, or the rule
    needs a change in the agent.
-8. **The connection label follows the data, not the dial.** The first paint uses
-   `GET /snapshot`, which can finish after the socket opens. The label is set on each frame
-   received, so a late fallback cannot leave the header on `Polling` while the socket is
-   healthy.
+8. **Only the agent socket sets the connection state.** The first paint uses
+   `GET /snapshot`, which can finish after the socket opens. That call does not touch the
+   state, so a late fallback cannot change the header while the socket is healthy.
 9. **htmx 2 saves page HTML in `localStorage`** at each navigation. For this dashboard that
    HTML holds command lines and container names, and it stays on the device after sign out.
    `historyCacheSize` is 0, so back and forward get the page from the server.
@@ -178,6 +233,34 @@ for M1, M3 and M5 to read.
 18. **Meter labels.** design.md section 3 puts the meters 14px apart, with C0 to C5 under
     them. A "C0" label in the small size is about 13.5px wide, so the labels touch. A label
     shows the core number only, and the title of the block says what the numbers are.
+19. **The htmx version is 2.0.4, not 4.** design.md section 14 names `ws.reconnect` of htmx 4.
+    The htmx 2 extension (`static/ws.min.js`, htmx-ext-ws 2.0.4) reconnects only after close
+    codes 1006, 1011, 1012 and 1013, and a refused handshake is 1006 in a browser, so a 401 on
+    the handshake would loop. `/ws` accepts a socket without a session and closes it with 4001;
+    live.js reloads, and the page goes to sign in. live.js also reconnects after a clean close
+    (1000, 1001), which a proxy restart can send.
+20. **The server `WriteTimeout` (20 s) stays on a hijacked connection.** `/ws` clears the write
+    deadline, or each socket would end after 20 s.
+21. **design.md section 8 puts "backoff cap reached" under disconnected.** Both sockets retry
+    forever, at most 30 s apart, so the dashboard heals alone after a long outage. Only a 401 or
+    403 from the agent is disconnected.
+22. **The pause toggle is the live dot.** design.md section 5.1 says the header carries it, and
+    the drawing puts "paused" at the right of the Overview title. The dot is in the header, and
+    it takes the long press on phone in M6.
+23. **The stat block detail sits on the number line.** Number, sparkline and a detail line under
+    it do not fit in the 88 px of design.md section 2.
+24. **Overview container rows are the full row of the Containers view.** design.md section 5.1
+    says the row format is the same; its drawing shows fewer columns.
+25. **The Overview alerts block has no one-shot alerts.** design.md section 5.1 names active
+    alerts and alerts resolved in the last hour. A crash goes to Activity in M5.
+26. **Rates are "7.2 KB/s"**, as design.md section 12 writes them, with one decimal.
+27. **The load sparkline scales to cores × 1.5**, the `load_high` line, and its dots turn crit
+    at that line.
+28. **A socket message cannot mix rows with other elements.** The htmx extension parses each
+    message inside one `<template>`. After any other element, such as `<p id="stat-cpu">`, the
+    HTML parser drops every `<tr>` and `<tbody>` tag. The first live check showed it: the
+    Overview rows kept old values in a wrong order. So each view sends its elements and its
+    table in two messages, and a row travels in a tbody wrapper (see "Rows move").
 
 ## Open points, in order of value
 

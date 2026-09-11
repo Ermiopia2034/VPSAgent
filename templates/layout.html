@@ -29,9 +29,12 @@
 <title>{{.View.Title}} · {{.Cfg.Title}}</title>
 <meta name="htmx-config" content='{"historyCacheSize":0}'>
 <script src="/static/htmx.min.js?v={{.Cfg.Version}}" defer></script>
+<script src="/static/ws.min.js?v={{.Cfg.Version}}" defer></script>
 <script src="/static/app.js?v={{.Cfg.Version}}" type="module"></script>
+<script src="/static/live.js?v={{.Cfg.Version}}" type="module"></script>
 </head>
-<body>
+{{/* One socket for the page, on body, so a navigation or a history restore keeps it. See live.go. */}}
+<body hx-ext="ws" ws-connect="/ws">
 <svg hidden>
   <symbol id="i-overview" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></symbol>
   <symbol id="i-containers" viewBox="0 0 16 16"><path d="M8 1.75 13.75 5v6L8 14.25 2.25 11V5zM2.25 5 8 8.25 13.75 5M8 8.25v6"/></symbol>
@@ -56,12 +59,11 @@
     <div class="wordmark"><span class="label">{{.Cfg.Title}}</span></div>
     {{/* URL is state, design.md section 14: a link loads the whole page and htmx keeps main and the nav from it. */}}
     <nav id="nav" class="nav" aria-label="Views" hx-boost="true" hx-push-url="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-select-oob="#nav">
-      {{range .Views}}
+      {{range .Views}}{{if eq .Key "alerts"}}{{template "nav-alerts" $}}{{else}}
       <a id="nav-{{.Key}}" class="item" href="{{.Path}}"{{if eq .Key $.View.Key}} aria-current="page"{{end}}>
-        <span class="with-dot"><svg class="icon"><use href="#i-{{.Key}}"/></svg>{{if and (eq .Key "alerts") $.Alerts}}<span class="dot {{if $.Crit}}crit{{else}}warn{{end}}"></span>{{end}}</span>
-        <span class="label">{{if ne .Key "alerts"}}{{.Title}}{{else if eq $.Alerts 0}}No alerts{{else if eq $.Alerts 1}}1 alert{{else}}{{$.Alerts}} alerts{{end}}</span>
+        <span class="with-dot"><svg class="icon"><use href="#i-{{.Key}}"/></svg></span><span class="label">{{.Title}}</span>
       </a>
-      {{end}}
+      {{end}}{{end}}
     </nav>
     <div class="foot">
       <button type="button" class="item" data-action="palette">
@@ -75,14 +77,32 @@
     </div>
   </aside>
   <header class="header">
-    <span class="live"><span class="dot {{if .Live}}ok{{else}}warn ring{{end}}"></span>{{if .Live}}live{{else}}reconnecting{{end}}</span>
-    {{with .Host.Hostname}}<span class="mono">{{.}}</span><span class="dim">up {{uptime $.Host.Uptime}}</span>{{end}}
+    {{/* The live dot is the connection state, design.md section 8. live.js keeps it, and a click pauses. */}}
+    <button id="live" type="button" class="live" data-action="pause" title="Pause (Space)"><span class="dot {{if .Live}}ok{{else}}warn ring{{end}}"></span><span>{{if .Live}}live{{else}}reconnecting{{end}}</span></button>
+    {{template "host" .}}
     <span class="clock"><small>server time</small> <time data-wall="{{.Wall}}">{{.Now.Format "15:04"}}</time> {{.Now.Format "MST"}}</span>
   </header>
-  <main id="main" class="main">
-    {{if .List}}{{template "list" .}}{{else}}<h1 class="page-title">{{.View.Title}}</h1>{{end}}
+  {{/* data-view tells the socket what main shows. Without a snapshot, main polls until one arrives. */}}
+  <main id="main" class="main" data-view="{{.URL}}"{{if .Wait}} hx-get="{{.URL}}" hx-trigger="every 3s" hx-select="#main" hx-swap="outerHTML"{{end}}>
+    {{if .Auth}}
+    <div id="auth" class="msg">
+      <p>The dashboard could not authenticate with the agent.</p>
+      <p class="dim">Sign in again, or check the token configured on the server.</p>
+      <button type="button" class="btn" hx-post="/reconnect" hx-target="#main" hx-select="#main" hx-swap="outerHTML">Retry</button>
+    </div>
+    {{else if .Wait}}<div class="msg"><p>{{.Wait}}</p>{{with .Err}}<p class="dim">{{.}}</p>{{end}}</div>
+    {{else if .List}}{{template "list" .}}
+    {{else if .Overview}}{{template "overview" .}}
+    {{else}}<h1 class="page-title">{{.View.Title}}</h1>{{end}}
   </main>
   <aside id="inspector" class="inspector" aria-label="Inspector" hidden></aside>
 </div>
 </body>
 </html>{{end}}
+
+{{/* Live regions of the shell, see parts in live.go. */}}
+{{define "nav-alerts"}}<a id="nav-alerts" class="item" href="/alerts"{{if eq .View.Key "alerts"}} aria-current="page"{{end}}>
+  <span class="with-dot"><svg class="icon"><use href="#i-alerts"/></svg>{{if .Alerts}}<span class="dot {{if .Crit}}crit{{else}}warn{{end}}"></span>{{end}}</span><span class="label">{{if eq .Alerts 0}}No alerts{{else if eq .Alerts 1}}1 alert{{else}}{{.Alerts}} alerts{{end}}</span>
+</a>{{end}}
+
+{{define "host"}}<span id="host" class="host">{{with .Host.Hostname}}<span class="mono">{{.}}</span><span class="dim">up {{uptime $.Host.Uptime}}</span>{{end}}</span>{{end}}

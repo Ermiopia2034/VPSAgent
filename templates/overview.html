@@ -1,0 +1,50 @@
+{{/* The glance view, design.md section 5.1. The canvases stay, and the elements with an id
+     around them are the live regions, see parts in live.go. */}}
+{{define "overview"}}{{$o := .Overview}}
+<div class="overview" hx-boost="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-select-oob="#nav">
+  <h1 class="page-title">Overview</h1>
+  <div class="stats">
+    <section class="stat">{{template "stat" $o.CPU}}<canvas class="spark" data-graph="sparkline" data-series="cpu" data-max="100"></canvas></section>
+    <section class="stat">{{template "stat" $o.Mem}}<canvas class="bar" data-graph="bar" data-series="mem"></canvas></section>
+    <section class="stat">{{template "stat" $o.Disk}}<canvas class="bar" data-graph="bar" data-series="disk" data-tick="90"></canvas></section>
+    <section class="stat">{{template "stat" $o.Load}}<canvas class="spark" data-graph="sparkline" data-series="load" data-max="{{$o.LoadMax}}" data-threshold="{{$o.LoadMax}}"></canvas></section>
+  </div>
+  <div class="strip">
+    <section>
+      <h2 class="section-title">Cores</h2>
+      <div class="cores">{{range $i := $o.Cores}}<figure><canvas class="meter" data-graph="meter" data-series="core{{$i}}"></canvas><figcaption>{{$i}}</figcaption></figure>{{end}}</div>
+    </section>
+    <section class="grow">
+      <h2 class="section-title">Network {{$o.Iface}}</h2>
+      <div class="net"><canvas class="mirror" data-graph="mirror" data-series="rx tx"></canvas>{{template "net-rates" $o}}</div>
+    </section>
+    <section>
+      <h2 class="section-title">Swap</h2>
+      <canvas class="bar" data-graph="bar" data-series="swap"></canvas>{{template "swap-use" $o}}
+    </section>
+  </div>
+  <section class="block">
+    <div class="block-head"><h2 class="section-title">Containers</h2>{{template "top-counts" $o}}<a href="/containers">view all</a></div>
+    <table class="grid">{{template "tbody" $o.Top}}<template id="rows-top-order"></template></table>
+    {{template "top-more" $o}}
+  </section>
+  <section class="block">
+    <div class="block-head"><h2 class="section-title">Alerts</h2><a href="/alerts">view all</a></div>
+    {{template "ov-alerts" $o}}
+  </section>
+</div>
+{{end}}
+
+{{define "stat"}}<p id="stat-{{.Key}}" class="stat-head{{if .Crit}} crit{{end}}"><span class="num">{{.Num}}</span><span class="dim">{{.Label}}</span><small>{{.Detail}}</small></p>{{end}}
+
+{{define "net-rates"}}<p id="net-rates" class="rates">{{.Rx}} ↓<br>{{.Tx}} ↑</p>{{end}}
+
+{{define "swap-use"}}<p id="swap-use"><small>{{with .Swap}}{{.}}{{else}}<span class="faint">no swap</span>{{end}}</small></p>{{end}}
+
+{{define "top-counts"}}<span id="top-counts" class="dim">{{.Running}} running · {{.Stopped}} stopped</span>{{end}}
+
+{{define "top-more"}}<p id="top-more" class="more">{{with .More}}<a href="/containers">… {{.}} more</a>{{end}}</p>{{end}}
+
+{{define "ov-alerts"}}<ul id="ov-alerts" class="alerts">
+  {{- range .Alerts}}<li><span class="dot {{if not .Firing}}ring faint{{else if eq .Severity "crit"}}crit{{else}}warn{{end}}"></span><span class="rule">{{.Rule}}</span><span class="msg">{{.Msg}}</span><span class="dim">{{if .Firing}}firing{{else}}resolved{{end}} {{.Ago}}</span></li>
+  {{- else}}<li class="empty">No alerts in the last hour.</li>{{end}}</ul>{{end}}

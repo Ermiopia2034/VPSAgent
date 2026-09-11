@@ -2,7 +2,7 @@
 // A graph is one canvas and a draw function over a Ring. CSS sets the canvas size, and the
 // grid of 2px dots on a 4px pitch fills it, so a wider sparkline shows more history.
 // paint(canvas) draws a graph again on the next animation frame. A change of size or theme
-// draws it again at once. This module does not know htmx or the socket.
+// draws it again at once. This module does not know htmx or the socket; live.js feeds it.
 
 const PITCH = 4
 const DOT = 2
@@ -36,9 +36,10 @@ export function mount(canvas, draw) {
   sized.observe(canvas) // the first observation draws it
 }
 
+// paint() with no canvas draws every graph again.
 export function paint(canvas) {
   if (!dirty.size) requestAnimationFrame(() => redraw([]))
-  dirty.add(canvas)
+  for (const c of canvas ? [canvas] : draws.keys()) dirty.add(c)
 }
 
 function redraw(canvases) {

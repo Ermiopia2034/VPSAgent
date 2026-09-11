@@ -30,6 +30,10 @@ trip, so only those two run in the browser.
 
 The URL is the state: a reload or a shared link shows the same screen.
 
+**Live data.** Each page keeps one websocket to this server. The server keeps what that page
+shows and sends only the regions that changed, down to one table row. See
+[docs/NOTES.md](docs/NOTES.md), "Live data".
+
 ## Environment
 
 | Variable | Default | Purpose |
@@ -75,7 +79,8 @@ go test ./...
 go run .          # http://localhost:8080
 ```
 
-Without an agent token, use the fixture: `FIXTURE=testdata/snapshot.json go run .`
+Without an agent token, use the fixture: `FIXTURE=testdata/snapshot.json go run .` The
+fixture is one frame, so the header says stale after two intervals.
 
 ## HTTP endpoints
 
@@ -83,6 +88,8 @@ Without an agent token, use the fixture: `FIXTURE=testdata/snapshot.json go run 
 |---|---|
 | `GET /`, `/containers`, `/processes`, `/activity`, `/alerts` | the views, each a full page |
 | `GET /static/*` | stylesheets, scripts and fonts |
+| `GET /ws` | the live socket of the page: changed regions as HTML, graph frames as JSON |
+| `POST /reconnect` | the Retry control: dial the agent once more after a 401 or 403 |
 | `GET /dev/graphs` | the dot graphs against synthetic data, for development (redesign-plan.md M2) |
 | `GET /healthz` | liveness, no authentication |
 | `POST /hooks/{token}/alert` | webhook receiver |

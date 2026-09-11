@@ -22,7 +22,7 @@ light.addEventListener("change", (e) => {
 })
 
 // Row selection, design.md section 5.2. It is kept by row key (container id or pid), so the
-// row stays selected when a sort or a filter replaces the table.
+// row stays selected when a sort, a filter or a live frame replaces the table or the row.
 let selected = null
 
 function select(row) {
@@ -33,7 +33,7 @@ function select(row) {
   selected = row.dataset.key
 }
 
-document.addEventListener("htmx:afterSettle", () => {
+document.addEventListener("htmx:load", () => {
   if (selected) document.querySelector(`#grid tr[data-key="${CSS.escape(selected)}"]`)?.setAttribute("aria-current", "true")
 })
 

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -131,6 +132,8 @@ func (s *Server) routes(assets fs.FS) http.Handler {
 	mux.HandleFunc("POST /login", s.loginPost)
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("POST /hooks/{token}/alert", s.webhook)
+	mux.HandleFunc("GET /ws", s.live) // it checks the session itself, see live.go
+	mux.HandleFunc("POST /reconnect", s.guard(s.reconnect))
 	mux.HandleFunc("GET /dev/graphs", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "dev", map[string]any{"Cfg": s.cfg}) // the dot graph dev page, redesign-plan.md M2
 	}))
@@ -316,17 +319,22 @@ func (s *Server) render(w http.ResponseWriter, name string, data any) {
 }
 
 type pageVM struct {
-	Cfg    *Config
-	View   view
-	Views  []view
-	Locked bool
-	Mac    bool
-	Live   bool
-	Host   Host
-	Alerts int
-	Crit   bool
-	Now    time.Time
-	List   *listVM // Containers and Processes
+	Cfg      *Config
+	View     view
+	Views    []view
+	Locked   bool
+	Mac      bool
+	Now      time.Time
+	URL      string // what main shows, for the live socket
+	Live     bool
+	Auth     bool   // the agent refused the token: main says so, design.md section 8
+	Wait     string // no snapshot yet: main says why and polls
+	Err      string
+	Host     Host
+	Alerts   int
+	Crit     bool
+	List     *listVM // Containers and Processes
+	Overview *overviewVM
 }
 
 // Wall is the server wall clock in milliseconds. The header clock ticks from it, so it
@@ -337,22 +345,58 @@ func (p pageVM) Wall() int64 {
 }
 
 // page renders the whole shell for one view. htmx keeps only main and the nav from it.
+// A sort in the URL is saved in a cookie, and a URL without one uses the cookie, so the
+// choice survives a reload.
 func (s *Server) page(v view) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		vm := pageVM{Cfg: s.cfg, View: v, Views: views, Locked: s.cfg.Password != "",
-			Mac: strings.Contains(r.UserAgent(), "Mac"), Live: s.st.Conn().Up, Now: time.Now()}
-		snap, _, _ := s.st.Snap()
-		if snap != nil {
-			vm.Host = snap.Host
+		qs := r.URL.Query()
+		if c, err := r.Cookie("sort-" + v.Key); !qs.Has("sort") && err == nil {
+			qs.Set("sort", c.Value)
 		}
-		if v.Key == "containers" || v.Key == "processes" {
-			vm.List = list(w, r, v, snap)
+		vm := s.pageData(v, qs)
+		if l := vm.List; l != nil && r.URL.Query().Has("sort") {
+			http.SetCookie(w, &http.Cookie{Name: "sort-" + v.Key, Value: l.By(), Path: "/", MaxAge: 365 * 86400,
+				HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		}
-		firing, _, _ := s.st.Alerts()
-		vm.Alerts = len(firing)
-		for _, a := range firing {
-			vm.Crit = vm.Crit || a.Severity == "crit"
-		}
+		vm.Cfg, vm.Views, vm.Locked, vm.Mac, vm.Now = s.cfg, views, s.cfg.Password != "", strings.Contains(r.UserAgent(), "Mac"), time.Now()
 		s.render(w, "layout", vm)
 	}
+}
+
+// pageData is what one view shows, from the store. The page and the live socket share it.
+func (s *Server) pageData(v view, qs url.Values) pageVM {
+	snap, _, _ := s.st.Snap()
+	conn := s.st.Conn()
+	firing, resolved, _ := s.st.Alerts()
+	vm := pageVM{View: v, URL: v.Path, Live: conn.Up, Auth: conn.Auth, Alerts: len(firing)}
+	for _, a := range firing {
+		vm.Crit = vm.Crit || a.Severity == "crit"
+	}
+	if snap != nil {
+		vm.Host = snap.Host
+	}
+	switch {
+	case conn.Auth: // main shows the message and Retry, and does not poll
+	case snap == nil && conn.Up:
+		vm.Wait = "Agent is starting."
+	case snap == nil:
+		vm.Wait, vm.Err = "Connecting to the agent.", conn.Err
+	case v.Key == "overview":
+		vm.Overview = overview(snap, firing, resolved)
+	case v.Key == "containers" || v.Key == "processes":
+		vm.List = list(v, snap, qs)
+		vm.URL = vm.List.URL(v)
+	}
+	return vm
+}
+
+// reconnect is the Retry control of design.md section 8. It dials the agent once more and
+// renders the view again. If the agent refuses again, live.js brings the message back.
+func (s *Server) reconnect(w http.ResponseWriter, r *http.Request) {
+	s.st.Retry()
+	to := "/"
+	if u, err := url.Parse(r.Header.Get("HX-Current-URL")); err == nil && slices.ContainsFunc(views, func(v view) bool { return v.Path == u.Path }) {
+		to = u.Path + "?" + u.RawQuery // a known view only, never another host
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }

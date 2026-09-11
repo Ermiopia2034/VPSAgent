@@ -28,6 +28,8 @@ small { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--t
 /* A status dot, filled or a ring. A word always sits beside it. */
 .dot { width: 8px; height: 8px; flex: none; border: 1.5px solid currentColor; border-radius: 50%; background: currentColor; }
 .dot.ring { background: none; }
+.dot.half { background: none; box-shadow: inset 2.5px 0 currentColor; }
+.faint { color: var(--text-3); }
 .dot.ok { color: var(--ok); }
 .dot.warn { color: var(--warn); }
 .dot.crit { color: var(--crit); }
@@ -58,11 +60,13 @@ small { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--t
 .icon-btn:hover { background: var(--surface-2); color: var(--text); }
 
 .header { grid-area: head; display: flex; align-items: center; gap: var(--s4); min-width: 0; padding: 0 var(--s6); border-bottom: 1px solid var(--border); white-space: nowrap; }
-.live { display: flex; align-items: center; gap: var(--s2); }
+.live, .host { display: flex; align-items: center; gap: var(--s2); }
+.host { gap: var(--s4); min-width: 0; }
 .clock { margin-left: auto; }
 
 .main { grid-area: main; overflow: auto; padding: var(--s6); }
 .main > * { max-width: var(--main-max); }
+.msg { display: grid; justify-items: start; gap: var(--s2); }
 .inspector { grid-area: insp; width: var(--inspector-w); overflow: auto; background: var(--surface); border-left: 1px solid var(--border); }
 
 /* Table views, design.md sections 5.2 and 5.3. Columns are styled by key: c-name, c-cpu... */
@@ -111,6 +115,36 @@ td.c-image, td.c-command, .c-state, .c-health, .c-up, .c-pid, .c-user, .c-thread
 .c-cpu, .c-pid { width: 80px; }
 .c-memory { width: 144px; }
 .c-up, .c-threads { width: 72px; }
+.c-health ~ .c-cpu { width: 128px; } /* a container cpu cell has a mini sparkline */
+
+/* Overview, design.md section 5.1 */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s4); margin-top: var(--s4); }
+.stat { display: flex; flex-direction: column; justify-content: space-between; gap: var(--s2); min-height: var(--stat-h); padding: var(--s2) var(--s3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.stat:has(.crit) { border-color: var(--crit); }
+.stat-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s2); }
+.stat-head small { margin-left: auto; }
+.num { font-size: var(--fs-stat); line-height: var(--lh-stat); font-weight: 500; }
+.stat-head.crit .num { color: var(--crit); }
+/* The strip uses the columns of the stats. Network takes two, about 130 frames: the history holds 150. */
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s4); margin-top: var(--s6); }
+.strip section { display: grid; align-content: start; gap: var(--s2); }
+.strip .grow { grid-column: span 2; }
+.cores { display: flex; }
+.cores figure { display: grid; justify-items: center; gap: var(--s1); width: 14px; margin: 0; }
+.cores figcaption { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-3); }
+.net { display: flex; align-items: center; gap: var(--s3); }
+.net canvas { flex: 1; min-width: 0; }
+.rates { font-size: var(--fs-small); line-height: var(--lh-small); text-align: right; white-space: nowrap; }
+.block { margin-top: var(--s6); }
+.block-head { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: var(--s2); }
+.block-head a { margin-left: auto; }
+.overview a { color: var(--accent); }
+.more { padding: var(--s2) 0 0 40px; }
+.alerts { margin: 0; padding: 0; list-style: none; }
+.alerts li { display: grid; grid-template-columns: 8px minmax(0, 160px) minmax(0, 1fr) auto; align-items: center; gap: var(--s3); height: var(--row-h); padding: 0 var(--s3); white-space: nowrap; }
+.alerts li > * { overflow: hidden; text-overflow: ellipsis; }
+.alerts .rule { font-weight: 500; }
+.alerts .empty { display: block; padding: 0; color: var(--text-2); }
 
 /* Dot graphs, design.md section 3. CSS sets the size of each canvas, both width and height,
    and graphs.js fits the grid of 2px dots on a 4px pitch into it: 30px is 8 rows, 38px is 10. */
@@ -119,6 +153,7 @@ canvas.spark { height: 30px; }
 canvas.mirror, canvas.meter { height: 38px; }
 canvas.meter { width: 2px; }
 canvas.bar { height: 4px; }
+canvas.mini { display: inline-block; width: 38px; height: calc(var(--row-h) - 2px); margin-left: var(--s2); vertical-align: middle; }
 
 /* The dot graph dev page, /dev/graphs */
 .dev section { display: grid; gap: var(--s3); margin-top: var(--s6); }
@@ -135,3 +170,6 @@ canvas.bar { height: 4px; }
 .login input:focus { outline: none; border-color: var(--border-strong); }
 .btn { height: var(--row-h); padding: 0 var(--s3); border-radius: var(--radius); background: var(--accent); color: var(--canvas); font-weight: 500; }
 .err { color: var(--crit); }
+
+/* Stale or reconnecting, design.md section 8: the last frame stays, and its values lose their ink. */
+:root[data-ink="off"] :is(.num, .stat-head, .rates, .strip small, .dim, .n, .grid td, .glyph, .alerts .dot) { color: var(--text-3); }
