@@ -36,6 +36,7 @@ type feedVM struct {
 type feedRow struct {
 	ID, Day, Sel, Class                          string
 	Time, Dot, Kind, Subject, Title, Detail, Sev string
+	Mono                                         bool // the subject is a bare hash, as in the table (design.md section 5.2)
 }
 
 // Query is the query of the canonical URL of what the view shows. The live socket renders from it.
@@ -115,7 +116,7 @@ func (s *Server) fill(f *feedVM, qs url.Values, snap *Snapshot, off time.Duratio
 		} else {
 			ev := *e.Event
 			name, r.Kind, r.Title = ev.Container, strings.TrimPrefix(ev.Kind, "container."), ev.Container
-			r.Subject, r.Detail, r.Class = cmp.Or(names[name], trimName(name)), attrText(ev), eventClass(ev)
+			r.Subject, r.Detail, r.Class, r.Mono = cmp.Or(names[name], trimName(name)), attrText(ev), eventClass(ev), bareHash.MatchString(name)
 		}
 		if id := ids[name]; id != "" && f.ID == "activity" {
 			r.Sel = "container:" + id

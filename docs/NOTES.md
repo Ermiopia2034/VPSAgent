@@ -251,7 +251,8 @@ a row opens the alert. A removed container, such as `test-crash`, has no inspect
 
 **Event colour.** A `die` with exit code 0 is plain text (design.md section 5.4). Another exit
 code is crit, 143 is warn (flag 7), and `oom` and `unhealthy` are crit. The colour is on the
-kind and the detail.
+kind and the detail. A container name that is a bare hash is mono, as in the table (design.md
+section 5.2).
 
 **Rows can share a selection.** The events of one container in Activity have the same
 `data-sel`. app.js keeps the marked row while it has the selection, and j and k move by row.
