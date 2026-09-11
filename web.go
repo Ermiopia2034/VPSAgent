@@ -134,6 +134,13 @@ func (s *Server) routes(assets fs.FS) http.Handler {
 	mux.HandleFunc("POST /hooks/{token}/alert", s.webhook)
 	mux.HandleFunc("GET /ws", s.live) // it checks the session itself, see live.go
 	mux.HandleFunc("POST /reconnect", s.guard(s.reconnect))
+	mux.HandleFunc("GET /palette", s.guard(s.palette))
+	mux.HandleFunc("GET /snapshot", s.guard(s.snapshot))
+	mux.HandleFunc("GET /docs/api", s.guard(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := fs.ReadFile(assets, "apidoc.md") // the "open API docs" command
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write(b)
+	}))
 	mux.HandleFunc("GET /dev/graphs", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "dev", map[string]any{"Cfg": s.cfg}) // the dot graph dev page, redesign-plan.md M2
 	}))
@@ -335,6 +342,7 @@ type pageVM struct {
 	Crit     bool
 	List     *listVM // Containers and Processes
 	Overview *overviewVM
+	Insp     *inspVM // the sel query value, design.md section 6
 }
 
 // Wall is the server wall clock in milliseconds. The header clock ticks from it, so it
@@ -365,7 +373,7 @@ func (s *Server) page(v view) http.HandlerFunc {
 
 // pageData is what one view shows, from the store. The page and the live socket share it.
 func (s *Server) pageData(v view, qs url.Values) pageVM {
-	snap, _, _ := s.st.Snap()
+	snap, _, off := s.st.Snap()
 	conn := s.st.Conn()
 	firing, resolved, _ := s.st.Alerts()
 	vm := pageVM{View: v, URL: v.Path, Live: conn.Up, Auth: conn.Auth, Alerts: len(firing)}
@@ -385,7 +393,16 @@ func (s *Server) pageData(v view, qs url.Values) pageVM {
 		vm.Overview = overview(snap, firing, resolved)
 	case v.Key == "containers" || v.Key == "processes":
 		vm.List = list(v, snap, qs)
-		vm.URL = vm.List.URL(v)
+	}
+	q := url.Values{}
+	if vm.List != nil {
+		q = vm.List.Query()
+	}
+	if vm.Insp = s.inspector(snap, qs.Get("sel"), off); vm.Insp != nil {
+		q.Set("sel", vm.Insp.Sel)
+	}
+	if len(q) > 0 {
+		vm.URL += "?" + q.Encode()
 	}
 	return vm
 }

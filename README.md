@@ -28,7 +28,9 @@ trip, so only those two run in the browser.
 | `/activity` | Docker events and alerts, newest first |
 | `/alerts` | active alerts, then history. The sidebar alerts row opens it. |
 
-The URL is the state: a reload or a shared link shows the same screen.
+The URL is the state: a reload or a shared link shows the same screen, with the inspector
+(`?sel=container:<id>`, `process:<pid>` or `alert:<key>`). Press `?` for the keyboard
+shortcuts, and `Ctrl K` (`⌘K` on macOS) for search and commands.
 
 **Live data.** Each page keeps one websocket to this server. The server keeps what that page
 shows and sends only the regions that changed, down to one table row. See
@@ -90,6 +92,9 @@ fixture is one frame, so the header says stale after two intervals.
 | `GET /static/*` | stylesheets, scripts and fonts |
 | `GET /ws` | the live socket of the page: changed regions as HTML, graph frames as JSON |
 | `POST /reconnect` | the Retry control: dial the agent once more after a 401 or 403 |
+| `GET /palette` | the containers, processes and alerts of the command palette, as JSON |
+| `GET /snapshot` | the last snapshot, for "copy snapshot as JSON" |
+| `GET /docs/api` | apidoc.md as plain text, for "open API docs" |
 | `GET /dev/graphs` | the dot graphs against synthetic data, for development (redesign-plan.md M2) |
 | `GET /healthz` | liveness, no authentication |
 | `POST /hooks/{token}/alert` | webhook receiver |

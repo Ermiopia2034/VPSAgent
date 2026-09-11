@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-//go:embed templates static
+//go:embed templates static apidoc.md
 var assets embed.FS
 
 func main() {

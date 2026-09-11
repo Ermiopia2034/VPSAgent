@@ -22,16 +22,19 @@
   <thead><tr>
     <th class="c-glyph"><input type="hidden" name="sort" value="{{$t.By}}" form="query"></th>
     {{range $t.Cols}}<th class="c-{{.Key}}"{{if eq .Key $t.Sort}} aria-sort="{{if $t.Desc}}descending{{else}}ascending{{end}}"{{end}}><button id="sort-{{.Key}}" type="submit" form="query" name="sort" value="{{$t.Next .}}">{{.Key}}</button></th>{{end}}
+    <th class="c-act"></th>
   </tr></thead>
   {{template "tbody" $t}}
   <template id="rows-{{$t.ID}}-order"></template>
 </table>
 {{end}}
 
-{{define "tbody"}}<tbody id="rows-{{.ID}}">{{range .Rows}}{{template "row" .}}{{else}}<tr><td></td><td class="empty" colspan="{{len .Cols}}">{{.Empty}}</td></tr>{{end}}</tbody>{{end}}
+{{define "tbody"}}<tbody id="rows-{{.ID}}">{{range .Rows}}{{template "row" .}}{{else}}<tr><td></td><td class="empty" colspan="{{len .Cols}}">{{.Empty}}</td><td></td></tr>{{end}}</tbody>{{end}}
 
-{{define "row"}}<tr id="{{.ID}}" data-key="{{.Key}}"><td class="c-glyph">{{with .Glyph}}<svg class="icon glyph {{.}}" aria-hidden="true"><use href="#g-{{.}}"/></svg>{{end}}</td>
-{{- range .Cells}}<td class="c-{{.Col}}{{with .Class}} {{.}}{{end}}"{{with .Title}} title="{{.}}"{{end}}>{{.Text}}{{with .Series}}<canvas class="spark mini" data-graph="sparkline" data-series="{{.}}" data-max="100"></canvas>{{end}}</td>{{end}}</tr>{{end}}
+{{/* A row opens its data-sel in the inspector, see app.js. The copy action shows on hover; the c key is its keyboard path. */}}
+{{define "row"}}<tr id="{{.ID}}" data-sel="{{.Sel}}"><td class="c-glyph">{{with .Glyph}}<svg class="icon glyph {{.}}" aria-hidden="true"><use href="#g-{{.}}"/></svg>{{end}}</td>
+{{- range .Cells}}<td class="c-{{.Col}}{{with .Class}} {{.}}{{end}}"{{with .Title}} title="{{.}}"{{end}}>{{.Text}}{{with .Series}}<canvas class="spark mini" data-graph="sparkline" data-series="{{.}}" data-max="100"></canvas>{{end}}</td>{{end -}}
+<td class="c-act"><button type="button" class="copy" tabindex="-1" data-copy="{{.Key}}" title="Copy id" aria-label="Copy id">{{template "copy-icons"}}</button></td></tr>{{end}}
 
 {{define "seg"}}<span id="seg-{{.Key}}" class="n">{{.N}}</span>{{end}}
 

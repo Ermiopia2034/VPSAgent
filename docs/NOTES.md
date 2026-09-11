@@ -97,7 +97,7 @@ paint already has the correct order.
 the counts add up to "all".
 
 **j and k move the selection in the browser.** design.md section 14 suggests htmx triggers,
-but a round trip for each key press lags. The URL gets the selection with the inspector in M4.
+but a round trip for each key press lags. The inspector puts the selection in the URL, see M4.
 
 **The up column and the exit code come from `status`.** apidoc.md section 3.1 says do not
 parse `status`, but the agent sends no other source for them. A format that does not match
@@ -107,8 +107,6 @@ leaves the cell empty.
 the container names in design.md. It has one container for each status glyph, a bare hash,
 an application container and a name collision. A real capture has every command line of the server, so do not commit
 one. Run `FIXTURE=<file> go run .` to see a capture locally.
-
-**Row parts that come later.** The copy-id action on hover comes with the `c` key in M4.
 
 **Nothing is hardcoded to 2 s.** live.js measures the frame interval as the median of the
 last 9 `ts` differences. "Stale" is no frame for 2 intervals, and a `ts` gap over 1.5
@@ -173,6 +171,46 @@ the htmx extension reconnect, with the backoff of apidoc.md section 4.
 
 **Fixture mode shows "stale".** With `FIXTURE`, no frame follows the first, so the dot says
 stale after 2 intervals, which is true. Check live behaviour against the agent.
+
+## Selection, inspector and palette (M4)
+
+**The inspector is the `sel` query value**, `<kind>:<key>`: `container:<id>`, `process:<pid>`
+or `alert:<key>`. The server renders it with the page, so a reload or a link opens it. An open
+adds a history entry, so Back closes it. j and k with the inspector open, and Esc, replace the
+entry. A selectable element has `data-sel` with the same value.
+
+**How the inspector loads.** app.js requests the page URL with the new `sel` and keeps only
+`#inspector`. `hx-sync="this:replace"` on it aborts an older request, so a fast j and k loads
+only the last row. The inspector has `data-view`, so the socket learns the new `sel` as it
+learns a new view, and sends the live parts `insp-note`, `insp-facts` and `insp-list`. The
+header and the canvases are not live.
+
+**The filter form carries `sel`.** The inspector holds `<input type="hidden" name="sel"
+form="query">`, so a filter or a sort keeps the inspector in the URL and in the socket view.
+A close removes the input at once.
+
+**A selected item that leaves the store.** When the process, the container or the alert is
+gone, the server stops sending `insp-facts` and `insp-list`, so they keep their last values,
+and `insp-note` says so, for example "No longer in the top 40." (design.md section 5.3). The
+sparkline shows empty columns from then on, because a gap is data.
+
+**Keyboard.** The shortcuts are in app.js. Handlers are on `document` and look up elements
+when they run, because a history restore replaces the body. 1 to 4 click the nav links. Esc
+closes the inspector, then clears the filter, then clears the selection; in the filter field it
+also leaves the field. While a dialog is open, only Ctrl K and Ctrl Shift L work.
+
+**Palette.** `GET /palette` lists the containers, processes and alerts as JSON. app.js loads it
+with the page and at each open, and matches locally. Views and commands are in app.js. A result
+has the data attributes of a control on the page (`data-go`, `data-inspect`, `data-action`),
+and Enter clicks it.
+
+**Copy.** A table row has a copy control at its right edge, shown on hover and not in the tab
+order. `c` copies the id or pid of the selection, and the copy control of the row or of the
+inspector shows a check for a moment.
+
+**Focus after a live swap.** A live swap replaces the element that has the focus. live.js gives
+the focus to the new element with the same id, so a keyboard user does not lose the copy control
+of the inspector at each frame.
 
 ## Flags raised, and what was done
 
@@ -261,6 +299,43 @@ for M1, M3 and M5 to read.
     HTML parser drops every `<tr>` and `<tbody>` tag. The first live check showed it: the
     Overview rows kept old values in a wrong order. So each view sends its elements and its
     table in two messages, and a row travels in a tbody wrapper (see "Rows move").
+29. **A selection without the inspector is not in the URL.** design.md section 14 puts the
+    selected id and the inspector state in the URL as two values. One value, `sel`, is simpler.
+    A highlighted row with the inspector closed does not need a second parameter, and on phone
+    (M6) the two are the same.
+30. **From the palette, containers and processes go to their view** (design.md section 7 says
+    so for containers). An alert opens beside the current view, because the Alerts view has no
+    list until M5.
+31. **Letters in order match the title only.** design.md section 7 matches the full name and
+    the image fuzzily. A full Coolify name holds a 24 character hash, and the letters of almost
+    any query are in it in order. So the full name, the image, the command line and the alert
+    message match as text. The palette still finds a container by a part of its display name,
+    of its full name, or of its image.
+32. **The palette list loads at each open, not only with the page** (design.md section 14).
+    Containers and processes change while a page stays open for hours. The old list shows at
+    once, and the new list replaces it about 200 ms later if it changed.
+33. **The palette and the shortcuts sheet are `<dialog>` elements.** design.md section 13
+    forbids modals for details. A modal dialog gives the palette the focus trap and the focus
+    return that it needs. A click outside closes it.
+34. **Reconnect in the palette.** With the browser socket open, it posts `/reconnect`, and the
+    server dials the agent now. With the socket closed, it reloads the page: the htmx extension
+    already has a reconnect timer, and a second reconnect beside it closes each new socket.
+35. **Open API docs** shows `apidoc.md` as plain text at `/docs/api`, after sign in.
+36. **The inspector header.** A container shows its display name, and its full name when that
+    is different. A process shows its name, because design.md section 6 gives it no full name.
+    An alert shows its rule and its key, so its definition list does not show them again.
+    Facts with no value, such as the cpu of a stopped container, are not shown.
+37. **The memory sparkline** scales to the limit of a limited container, and to its own peak for
+    an unlimited one. On a scale of host RAM, most containers are a flat line at the bottom.
+38. **Recent activity and alert history are in memory until M5**: the last 200 events, the
+    one-shot feed, and 20 messages for each state alert. A state alert goes one hour after it
+    resolves, and its inspector then says "This alert is no longer in memory."
+39. **Graph frames have two more series:** `m-<container id>` (memory in bytes) and `p-<pid>`
+    (process cpu). A frame is about twice as big. The socket compresses the repeated keys.
+40. **Motion comes in M7.** The inspector appears without the slide of design.md section 10.
+41. **The sidebar row "Search and commands" did not fit.** With its `Ctrl K` hint it needs
+    about 200 px, and a 220 px sidebar with 16 px padding gives 187 px, so the hint touched the
+    border. The gap in a sidebar row is now 8 px, and this row has 8 px padding at the right.
 
 ## Open points, in order of value
 

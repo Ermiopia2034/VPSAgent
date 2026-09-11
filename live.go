@@ -137,6 +137,12 @@ func (s *Server) parts(vm pageVM) []part {
 		return ps // no snapshot, as after a restart of this server: the page keeps what it shows
 	}
 	ps = append(ps, s.part("host", "host", vm))
+	if in := vm.Insp; in != nil {
+		ps = append(ps, s.part("insp-note", "insp-note", in))
+		if !in.Gone { // gone, the facts keep their last values (design.md section 5.3)
+			ps = append(ps, s.part("insp-facts", "insp-facts", in), s.part("insp-list", "insp-list", in))
+		}
+	}
 	switch o, l := vm.Overview, vm.List; {
 	case vm.Auth: // main waits for Retry
 	case o != nil:

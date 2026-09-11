@@ -41,7 +41,7 @@ function frame(f) {
   for (const key in f.s) ring(key).push(f.s[key])
 }
 
-let paused = false, seq = 0, view, socket, open, server = {}, retryAt = 0
+let paused = false, seq = 0, view, socket, open, server = {}, retryAt = 0, focused
 
 // sync tells the server which view this page shows. From here on, fragments for an older
 // view are dropped, and the server sends every region of this one again. A closed socket
@@ -54,6 +54,7 @@ document.addEventListener("htmx:wsBeforeMessage", (e) => {
   const msg = e.detail.message
   if (msg[0] !== "{") {
     if (paused || !msg.startsWith(`<!--${seq}-->`)) e.preventDefault()
+    else focused = document.activeElement?.id
     return
   }
   e.preventDefault()
@@ -69,6 +70,12 @@ document.addEventListener("htmx:wsBeforeMessage", (e) => {
     if (!paused) paint()
   }
   render()
+})
+
+// A swap replaces a focused control, such as a copy control in the inspector. The new control
+// with the same id gets the focus back, so a keyboard user does not lose their place.
+document.addEventListener("htmx:wsAfterMessage", () => {
+  if (focused && document.activeElement === document.body) document.getElementById(focused)?.focus({ preventScroll: true })
 })
 
 document.addEventListener("htmx:wsOpen", (e) => {
@@ -126,11 +133,17 @@ function togglePause() {
 }
 
 document.addEventListener("click", (e) => {
-  if (e.target.closest("[data-action=pause]")) togglePause()
+  const action = e.target.closest("[data-action]")?.dataset.action
+  if (action === "pause") togglePause()
+  // The reconnect command of the palette. An open socket asks the server to dial the agent now. A
+  // closed one reloads: the extension already waits to reconnect, and a second reconnect beside
+  // its timer would close each new socket in turn.
+  if (action === "reconnect" && open) htmx.ajax("POST", "/reconnect", { target: "#main", select: "#main", swap: "outerHTML" })
+  else if (action === "reconnect") location.reload()
 })
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== " " || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("button, a, input, select, textarea, [contenteditable]")) return
+  if (e.key !== " " || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("button, a, input, select, textarea, [contenteditable], dialog")) return
   e.preventDefault()
   togglePause()
 })

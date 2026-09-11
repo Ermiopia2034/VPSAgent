@@ -1,0 +1,40 @@
+{{/* The inspector, design.md section 6. The header and the canvases stay; the elements with an
+     id are live regions, see parts in live.go. The hidden input puts sel in the filter form, so
+     a filter or a sort keeps the inspector in the URL. */}}
+{{define "inspector"}}
+<input type="hidden" name="sel" value="{{.Sel}}" form="query">
+<div class="insp-head">
+  <div>
+    <h2 class="section-title{{if .Mono}} mono{{end}}">{{.Title}}</h2>
+    {{if and .Sub (ne .Sub .Title)}}<p class="mono dim">{{.Sub}}</p>{{end}}
+    {{template "insp-note" .}}
+  </div>
+  <button type="button" class="icon-btn" data-action="close" title="Close (Esc)" aria-label="Close"><svg class="icon"><use href="#i-close"/></svg></button>
+</div>
+{{template "insp-facts" .}}
+{{range .Graphs}}<figure class="insp-graph"><figcaption>{{.Label}}</figcaption><canvas class="spark" data-graph="sparkline" data-series="{{.Series}}" data-max="{{n0 .Max}}"></canvas></figure>{{end}}
+{{template "insp-list" .}}
+{{end}}
+
+{{define "insp-note"}}<p id="insp-note" class="note">{{.Note}}</p>{{end}}
+
+{{define "insp-facts"}}<dl id="insp-facts" class="facts">
+  {{- range .Facts}}{{if .Text}}<div><dt>{{.Label}}</dt><dd{{with .Class}} class="{{.}}"{{end}}>
+    {{- with .Glyph}}<svg class="icon glyph {{.}}" aria-hidden="true"><use href="#g-{{.}}"/></svg>{{end}}
+    {{- with .Dot}}<span class="dot {{.}}"></span>{{end}}
+    {{- if .Inspect}}<button type="button" class="link" data-inspect="{{.Inspect}}">{{.Text}}</button>{{else}}<span title="{{.Text}}">{{.Text}}</span>{{end}}
+    {{- with .Copy}}<button type="button" id="insp-copy" class="copy" data-copy="{{.}}" title="Copy (c)" aria-label="Copy">{{template "copy-icons"}}</button>{{end -}}
+  </dd></div>{{end}}{{end -}}
+</dl>{{end}}
+
+{{define "insp-list"}}<div id="insp-list" class="insp-list">
+  {{- with .Cmd}}<div class="cmd"><pre>{{.}}</pre><button type="button" id="cmd-copy" class="copy" data-copy="{{.}}" title="Copy command" aria-label="Copy command">{{template "copy-icons"}}</button></div>{{end}}
+  {{- with .List}}<h3 class="section-title">{{.}}</h3>
+  <ul class="timeline">
+    {{- range $.Items}}<li><span class="dim">{{.Time}}</span><span>{{with .Dot}}<span class="dot {{.}}"></span>{{end}}</span>
+      {{- if .Inspect}}<button type="button" class="link" data-inspect="{{.Inspect}}">{{.Kind}}</button>{{else}}<span>{{.Kind}}</span>{{end}}<span class="dim" title="{{.Text}}">{{.Text}}</span></li>
+    {{- else}}<li class="empty">No events or alerts for this container since the dashboard started.</li>{{end}}
+  </ul>{{end -}}
+</div>{{end}}
+
+{{define "copy-icons"}}<svg class="icon i-copy"><use href="#i-copy"/></svg><svg class="icon i-check"><use href="#i-check"/></svg>{{end}}

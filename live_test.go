@@ -69,6 +69,31 @@ func TestLive(t *testing.T) {
 	}
 }
 
+// design.md section 5.3: a selected process that leaves the top 40 keeps its last values in the
+// inspector, and the inspector says so.
+func TestLiveGone(t *testing.T) {
+	st := fixture(t)
+	s, _ := newServer(&Config{Title: "test", Secret: []byte("s"), Version: "t"}, st, assets)
+	h := httptest.NewServer(s.routes(assets))
+	defer h.Close()
+	c, read := dial(t, h)
+	read() // the connection and the frames
+	c.Write(context.Background(), websocket.MessageText, []byte("1 /processes?sel=process:1938"))
+	if m := read(); !strings.Contains(m, `<dl id="insp-facts"`) {
+		t.Fatalf("the inspector parts: %.300s", m)
+	}
+	read() // the table
+	snap, _, _ := st.Snap()
+	next := *snap
+	next.TS += 2000
+	next.Procs = snap.Procs[1:] // pid 1938 is the first
+	st.PutSnapshot(&next)
+	read() // the frame
+	if m := read(); !strings.Contains(m, "No longer in the top 14.") || strings.Contains(m, "insp-facts") {
+		t.Fatalf("gone: %s", m)
+	}
+}
+
 func TestDiff(t *testing.T) {
 	body := func(ids ...string) part {
 		p := part{id: "rows-x", html: "<tbody>" + strings.Join(ids, "") + "</tbody>", rows: []part{}}

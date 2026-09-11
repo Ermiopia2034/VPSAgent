@@ -15,6 +15,7 @@ const (
 	frameCap   = 150 // graph frames, 5 min at a 2s cadence: more than the widest graph shows
 	eventCap   = 200
 	feedCap    = 100
+	historyCap = 20        // messages kept for one alert key, for the inspector
 	resolveTTL = time.Hour // the overview shows alerts resolved in the last hour
 )
 
@@ -23,9 +24,10 @@ var oneShot = map[string]bool{"container_crash": true, "container_oom": true, "r
 
 type AlertRow struct {
 	Alert
-	First time.Time
-	Last  time.Time
-	Src   string // ws or webhook
+	First   time.Time
+	Last    time.Time
+	Src     string  // ws or webhook
+	History []Alert // newest first: the fire, the reminders and the resolve of this key
 }
 
 // ConnState is the upstream connection to the agent, design.md section 8.
@@ -101,7 +103,10 @@ func graphFrame(sn *Snapshot) []byte {
 		v["core"+strconv.Itoa(i)] = r(c)
 	}
 	for _, c := range sn.Containers {
-		v["c-"+c.ID] = r(c.CPUPct)
+		v["c-"+c.ID], v["m-"+c.ID] = r(c.CPUPct), c.MemUsed
+	}
+	for _, p := range sn.Procs {
+		v["p-"+strconv.Itoa(p.PID)] = r(p.CPUPct)
 	}
 	b, _ := json.Marshal(map[string]any{"ts": sn.TS, "s": v})
 	return b
@@ -147,11 +152,15 @@ func (s *Store) PutAlert(a Alert, src string) {
 	}
 	now := time.Now()
 	r, ok := s.active[a.Key]
+	if ok && r.History[0].TS == a.TS {
+		return // the same alert from the other path
+	}
 	if !ok {
 		r = &AlertRow{First: now}
 		s.active[a.Key] = r
 	}
 	r.Alert, r.Last, r.Src = a, now, src
+	r.History = append([]Alert{a}, r.History[:min(len(r.History), historyCap-1)]...)
 	for k, v := range s.active {
 		if !v.Firing && now.Sub(v.Last) > resolveTTL {
 			delete(s.active, k)

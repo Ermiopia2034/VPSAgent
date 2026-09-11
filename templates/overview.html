@@ -1,7 +1,7 @@
 {{/* The glance view, design.md section 5.1. The canvases stay, and the elements with an id
      around them are the live regions, see parts in live.go. */}}
 {{define "overview"}}{{$o := .Overview}}
-<div class="overview" hx-boost="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-select-oob="#nav">
+<div class="overview" hx-boost="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-select-oob="#nav,#inspector">
   <h1 class="page-title">Overview</h1>
   <div class="stats">
     <section class="stat">{{template "stat" $o.CPU}}<canvas class="spark" data-graph="sparkline" data-series="cpu" data-max="100"></canvas></section>
@@ -46,5 +46,5 @@
 {{define "top-more"}}<p id="top-more" class="more">{{with .More}}<a href="/containers">… {{.}} more</a>{{end}}</p>{{end}}
 
 {{define "ov-alerts"}}<ul id="ov-alerts" class="alerts">
-  {{- range .Alerts}}<li><span class="dot {{if not .Firing}}ring faint{{else if eq .Severity "crit"}}crit{{else}}warn{{end}}"></span><span class="rule">{{.Rule}}</span><span class="msg">{{.Msg}}</span><span class="dim">{{if .Firing}}firing{{else}}resolved{{end}} {{.Ago}}</span></li>
+  {{- range .Alerts}}<li data-sel="alert:{{.Key}}"><span class="dot {{if not .Firing}}ring faint{{else if eq .Severity "crit"}}crit{{else}}warn{{end}}"></span><span class="rule">{{.Rule}}</span><span class="msg">{{.Msg}}</span><span class="dim">{{if .Firing}}firing{{else}}resolved{{end}} {{.Ago}}</span></li>
   {{- else}}<li class="empty">No alerts in the last hour.</li>{{end}}</ul>{{end}}

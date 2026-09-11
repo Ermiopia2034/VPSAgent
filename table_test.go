@@ -86,7 +86,7 @@ func TestContainerTable(t *testing.T) {
 // keys returns the row keys of a rendered page, in order.
 func keys(body string) []string {
 	var out []string
-	for _, m := range regexp.MustCompile(`data-key="([^"]+)"`).FindAllStringSubmatch(body, -1) {
+	for _, m := range regexp.MustCompile(`data-sel="[a-z]+:([^"]+)"`).FindAllStringSubmatch(body, -1) {
 		out = append(out, m[1])
 	}
 	return out

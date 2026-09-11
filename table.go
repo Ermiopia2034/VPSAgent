@@ -14,6 +14,7 @@ import (
 // of cells, so the template and the sort do not know containers from processes.
 type Table struct {
 	ID    string // the tbody is rows-ID, and each row ID-key: the swap targets of design.md section 14
+	Kind  string // what a row opens in the inspector: container or process
 	Cols  []Col
 	Rows  []Row
 	Sort  string // key of the sorted column
@@ -28,6 +29,7 @@ type Col struct {
 
 type Row struct {
 	ID    string // set by key
+	Sel   string // set by key: the sel query value that opens the row in the inspector
 	Key   string // container id or pid
 	Glyph string // status glyph, empty for none
 	Cells []Cell
@@ -42,7 +44,7 @@ type Cell struct {
 // key gives each row its element id and each cell its column, after the table has its ID.
 func (t *Table) key() {
 	for i, r := range t.Rows {
-		t.Rows[i].ID = t.ID + "-" + r.Key
+		t.Rows[i].ID, t.Rows[i].Sel = t.ID+"-"+r.Key, t.Kind+":"+r.Key
 		for j := range r.Cells {
 			r.Cells[j].Col = t.Cols[j].Key
 		}
@@ -123,13 +125,13 @@ func list(v view, snap *Snapshot, qs url.Values) *listVM {
 	return l
 }
 
-// URL is the canonical URL of what the view shows. The live socket renders from it.
-func (l *listVM) URL(v view) string {
+// Query is the query of the canonical URL of what the view shows. The live socket renders from it.
+func (l *listVM) Query() url.Values {
 	q := url.Values{"q": {l.Q}, "sort": {l.By()}}
 	if l.State != "" {
 		q.Set("state", l.State)
 	}
-	return v.Path + "?" + q.Encode()
+	return q
 }
 
 // match reports whether a field contains q, ignoring case.
@@ -153,7 +155,7 @@ var stateFilters = []struct {
 // containerTable returns the rows that match q and state, the counts for the state control,
 // which ignore q, and the state it applied.
 func containerTable(snap *Snapshot, q, state string) (Table, []seg, string) {
-	t := Table{ID: "containers", Empty: "No containers match this filter.", Cols: []Col{{"name", false}, {"image", false},
+	t := Table{ID: "containers", Kind: "container", Empty: "No containers match this filter.", Cols: []Col{{"name", false}, {"image", false},
 		{"state", false}, {"health", false}, {"cpu", true}, {"memory", true}, {"up", true}}}
 	if len(snap.Containers) == 0 {
 		t.Empty = "No containers reported. The agent may not have access to the Docker socket."
@@ -177,20 +179,12 @@ func containerTable(snap *Snapshot, q, state string) (Table, []seg, string) {
 		if !in.In(c) || !match(q, c.Name, c.Image) {
 			continue
 		}
-		code := 0
-		fmt.Sscanf(c.Status, "Exited (%d)", &code)
-		cpu, mem := Cell{Text: fmt.Sprintf("%.1f%%", c.CPUPct), Num: c.CPUPct, Series: "c-" + c.ID}, ""
+		code := exitCode(c.Status)
+		cpu := Cell{Text: fmt.Sprintf("%.1f%%", c.CPUPct), Num: c.CPUPct, Series: "c-" + c.ID}
 		if c.State == "exited" {
 			cpu = Cell{Text: fmt.Sprintf("code %d", code)}
 		} else if c.State != "running" {
 			cpu = Cell{}
-		}
-		if c.MemUsed > 0 {
-			mem = fmtBytes(c.MemUsed)
-			// An unlimited container reports host RAM as its limit.
-			if c.MemLimit > 0 && c.MemLimit < snap.Mem.Total {
-				mem += " / " + fmtBytes(c.MemLimit)
-			}
 		}
 		name := Cell{Text: names[c.Name], Title: c.Name}
 		if bareHash.MatchString(c.Name) {
@@ -199,9 +193,26 @@ func containerTable(snap *Snapshot, q, state string) (Table, []seg, string) {
 		up, sec := age(c.Status)
 		t.Rows = append(t.Rows, Row{Key: c.ID, Glyph: glyph(c, code), Cells: []Cell{name,
 			{Text: c.Image, Title: c.Image}, {Text: c.State}, {Text: c.Health},
-			cpu, {Text: mem, Num: float64(c.MemUsed)}, {Text: up, Num: sec}}})
+			cpu, {Text: memText(c, snap.Mem.Total), Num: float64(c.MemUsed)}, {Text: up, Num: sec}}})
 	}
 	return t, segs, in.Key
+}
+
+func exitCode(status string) (code int) {
+	fmt.Sscanf(status, "Exited (%d)", &code)
+	return code
+}
+
+// memText is the memory of a container: used, and the limit only when it is below host RAM,
+// because an unlimited container reports host RAM as its limit.
+func memText(c Container, host uint64) string {
+	if c.MemUsed == 0 {
+		return ""
+	}
+	if c.MemLimit > 0 && c.MemLimit < host {
+		return fmtBytes(c.MemUsed) + " / " + fmtBytes(c.MemLimit)
+	}
+	return fmtBytes(c.MemUsed)
 }
 
 // Coolify appends a 24 character id, and often a 12 digit timestamp, to container names.
@@ -281,7 +292,7 @@ func age(status string) (string, float64) {
 var digits = regexp.MustCompile(`^\d+$`)
 
 func processTable(snap *Snapshot, q string) Table {
-	t := Table{ID: "processes", Empty: "No processes match this filter.", Cols: []Col{{"pid", true}, {"name", false},
+	t := Table{ID: "processes", Kind: "process", Empty: "No processes match this filter.", Cols: []Col{{"pid", true}, {"name", false},
 		{"user", false}, {"cpu", true}, {"memory", true}, {"threads", true}, {"command", false}}}
 	ps := slices.Clone(snap.Procs)
 	slices.SortFunc(ps, func(a, b Proc) int { return cmp.Or(strings.Compare(a.Name, b.Name), cmp.Compare(a.PID, b.PID)) })

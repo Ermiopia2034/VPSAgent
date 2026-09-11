@@ -45,6 +45,9 @@
   <symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75"/><path d="M8 2.25a5.75 5.75 0 0 1 0 11.5z" fill="currentColor"/></symbol>
   <symbol id="i-density" viewBox="0 0 16 16"><path d="M2.5 3.5h11m-11 3h11m-11 3h11m-11 3h11"/></symbol>
   <symbol id="i-signout" viewBox="0 0 16 16"><path d="M6 2.5H3.5v11H6m4-8.5 3 3-3 3m3-3H6.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 3.5v-1h-8v8h1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></symbol>
   {{/* Status glyphs, design.md section 5.2. The shape changes with the state, not only the colour. */}}
   <symbol id="g-healthy" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4" fill="currentColor" stroke="none"/></symbol>
   <symbol id="g-unhealthy" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4" fill="currentColor" stroke="none"/></symbol>
@@ -57,8 +60,8 @@
 <div class="app">
   <aside class="sidebar">
     <div class="wordmark"><span class="label">{{.Cfg.Title}}</span></div>
-    {{/* URL is state, design.md section 14: a link loads the whole page and htmx keeps main and the nav from it. */}}
-    <nav id="nav" class="nav" aria-label="Views" hx-boost="true" hx-push-url="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-select-oob="#nav">
+    {{/* URL is state, design.md section 14: a link loads the whole page and htmx keeps main, the nav and the inspector from it. A newer click aborts an older one. */}}
+    <nav id="nav" class="nav" aria-label="Views" hx-boost="true" hx-push-url="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-select-oob="#nav,#inspector" hx-sync="this:replace">
       {{range .Views}}{{if eq .Key "alerts"}}{{template "nav-alerts" $}}{{else}}
       <a id="nav-{{.Key}}" class="item" href="{{.Path}}"{{if eq .Key $.View.Key}} aria-current="page"{{end}}>
         <span class="with-dot"><svg class="icon"><use href="#i-{{.Key}}"/></svg></span><span class="label">{{.Title}}</span>
@@ -95,8 +98,32 @@
     {{else if .Overview}}{{template "overview" .}}
     {{else}}<h1 class="page-title">{{.View.Title}}</h1>{{end}}
   </main>
-  <aside id="inspector" class="inspector" aria-label="Inspector" hidden></aside>
+  {{/* app.js loads it with the sel of the URL. data-view tells the socket to send its live parts. */}}
+  <aside id="inspector" class="inspector" aria-label="Inspector" hx-sync="this:replace" data-view="{{.URL}}"{{if not .Insp}} hidden{{end}}>{{with .Insp}}{{template "inspector" .}}{{end}}</aside>
 </div>
+{{/* The command palette and the shortcuts sheet, design.md section 7. app.js fills the palette. */}}
+<dialog id="palette" class="palette" aria-label="Search and commands">
+  <input id="palette-q" type="text" placeholder="Search containers, processes, alerts and commands" aria-label="Search" role="combobox" aria-controls="palette-list" aria-expanded="true" autocomplete="off" spellcheck="false" autofocus>
+  <ul id="palette-list" role="listbox"></ul>
+</dialog>
+<dialog id="keys" class="palette sheet" aria-labelledby="keys-title">
+  <div>
+    <h2 id="keys-title" class="section-title">Keyboard shortcuts</h2>
+    <dl class="facts">
+      <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Overview, Containers, Processes, Activity</dd></div>
+      <div><dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Next or previous row</dd></div>
+      <div><dt><kbd>Enter</kbd></dt><dd>Open the inspector for the selected row</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>Close the inspector, then clear the filter, then clear the selection</dd></div>
+      <div><dt><kbd>/</kbd></dt><dd>Focus the filter</dd></div>
+      <div><dt><kbd>Space</kbd></dt><dd>Pause or resume painting</dd></div>
+      <div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Collapse or expand the sidebar</dd></div>
+      <div><dt><kbd>c</kbd></dt><dd>Copy the selected id or pid</dd></div>
+      <div><dt><kbd>?</kbd></dt><dd>Keyboard shortcuts</dd></div>
+      <div><dt><kbd>{{if .Mac}}⌘K{{else}}Ctrl K{{end}}</kbd></dt><dd>Search and commands</dd></div>
+      <div><dt><kbd>{{if .Mac}}⌘⇧L{{else}}Ctrl Shift L{{end}}</kbd></dt><dd>Light or dark theme</dd></div>
+    </dl>
+  </div>
+</dialog>
 </body>
 </html>{{end}}
 
