@@ -13,12 +13,11 @@ import (
 func TestInspector(t *testing.T) {
 	st := fixture(t)
 	crash := `{"type":"alert","ts":1789065476150,"rule":"container_crash","key":"container_crash:vpsagent-test","severity":"warn","msg":"vpsagent-test exited with code 3","firing":true}`
-	for _, f := range []string{sampleEvent, sampleAlert, crash} {
-		handleFrame([]byte(f), st, "ws")
+	for _, f := range []string{sampleEvent, sampleAlert, crash, sampleAlert} { // the last one is the copy from the other path
+		handleFrame([]byte(f), st)
 	}
-	handleFrame([]byte(sampleAlert), st, "webhook") // the same alert from the other path
-	if firing, _, _ := st.Alerts(); len(firing[0].History) != 1 {
-		t.Fatalf("a duplicate from the webhook is in the history: %d entries", len(firing[0].History))
+	if es, _ := st.Entries(0, 10, func(Entry) bool { return true }); len(es) != 3 {
+		t.Fatalf("a duplicate from the webhook is in the history: %d entries", len(es))
 	}
 	s, _ := newServer(&Config{Title: "test", Secret: []byte("s"), Version: "t"}, st, assets)
 	h := s.routes(assets)

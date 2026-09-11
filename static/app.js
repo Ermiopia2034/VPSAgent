@@ -31,10 +31,11 @@ light.addEventListener("change", (e) => {
 let selected = null
 const rows = () => [...document.querySelectorAll("#main [data-sel]")]
 const row = (sel) => rows().find((r) => r.dataset.sel === sel)
+const current = () => document.querySelector("#main [data-sel][aria-current]")
 const closed = () => $("inspector")?.hidden ?? true
 
 function select(r) {
-  document.querySelector("#main [data-sel][aria-current]")?.removeAttribute("aria-current")
+  current()?.removeAttribute("aria-current")
   selected = r?.dataset.sel ?? null
   r?.setAttribute("aria-current", "true")
   r?.scrollIntoView({ block: "nearest" })
@@ -63,19 +64,27 @@ const show = (sel) => (closed() || $("inspector").querySelector("[name=sel]").va
 const go = (url) => htmx.ajax("GET", url, { source: "#nav", target: "#main", select: "#main", swap: "outerHTML" })
 
 document.addEventListener("htmx:load", ({ target: el }) => {
+  if (el.classList?.contains("toast")) return toast(el)
   const sel = (el.id === "inspector" ? el : el.querySelector?.("#inspector"))?.querySelector("[name=sel]")?.value
   if (sel) selected = sel
-  const r = selected && row(selected)
-  r?.setAttribute("aria-current", "true")
+  // Rows can share a sel, as the events of one container in Activity, so the marked row stays while it has the selection.
+  let r = current()
+  if (r?.dataset.sel !== selected) {
+    r?.removeAttribute("aria-current")
+    r = selected && row(selected)
+    r?.setAttribute("aria-current", "true")
+  }
   if (!el.matches?.("body, .app, #main")) return
   // A new page or view scrolls to the selected row, and forgets a selection that it does not show.
   if (r) r.scrollIntoView({ block: "nearest" })
   else selected = null
 })
 
-// Esc closes the inspector, then clears the filter, then clears the selection (design.md section 7).
+// Esc dismisses the toasts (design.md section 9), then closes the inspector, then clears the filter,
+// then clears the selection (design.md section 7).
 function escape() {
-  const filter = $("filter")
+  const filter = $("filter"), toasts = document.querySelectorAll("#toasts .toast:not(.out)")
+  if (toasts.length) return toasts.forEach(dismiss)
   if (!closed()) return inspect("", false)
   if (document.activeElement === filter) filter.blur()
   if (filter?.value) {
@@ -92,8 +101,33 @@ function copy(text, btn) {
   })
 }
 
+// -- toasts, design.md section 9 -------------------------------------------------------------
+
+// A toast stays 8 s, or until a click or Esc. A fourth toast folds the stack into one line.
+function toast(t) {
+  const box = $("toasts"), shown = [...box.querySelectorAll(".toast:not(.out)")]
+  if (shown.length > 3 || box.querySelector(".sum:not(.out)")) {
+    const sum = box.querySelector(".sum:not(.out)") ?? box.appendChild(tag("div", "toast sum", ""))
+    const folded = shown.filter((x) => x !== sum)
+    sum.n = (sum.n ?? 0) + folded.length
+    sum.className = `toast sum ${shown.some((x) => x.classList.contains("crit")) ? "crit" : "warn"}`
+    sum.replaceChildren(tag("p", "", `${sum.n} new alerts`), Object.assign(tag("button", "link", "view all"), { type: "button" }))
+    sum.lastChild.dataset.go = "/alerts"
+    folded.forEach((x) => x.remove())
+    t = sum
+  }
+  clearTimeout(t.timer)
+  t.timer = setTimeout(() => dismiss(t), 8000)
+}
+
+function dismiss(t) {
+  t.classList.add("out")
+  setTimeout(() => t.remove(), 120)
+}
+
 document.addEventListener("click", (e) => {
   const t = e.target, action = t.closest("[data-action]")?.dataset.action
+  if (t.closest(".toast")) dismiss(t.closest(".toast")) // then a link in it runs below
   if (t.localName === "dialog") return t.close() // a click on the backdrop
   if (t.closest("[role=option]")) $("palette").close() // then the option runs below, like any control
   if (action === "theme") toggleTheme()
@@ -138,14 +172,14 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault()
     $("filter").focus()
   } else if (e.key === "?") $("keys")?.showModal()
-  else if (e.key === "c" && selected) copy(selected.slice(selected.indexOf(":") + 1), closed() ? row(selected)?.querySelector(".copy") : $("insp-copy"))
+  else if (e.key === "c" && selected) copy(selected.slice(selected.indexOf(":") + 1), closed() ? current()?.querySelector(".copy") : $("insp-copy"))
   else if (e.key === "Enter" && selected && !e.target.closest("a, button")) show(selected)
   else if (e.key === "j" || e.key === "k") {
-    const all = rows(), i = all.findIndex((r) => r.dataset.sel === selected) + (e.key === "j" ? 1 : -1)
+    const all = rows(), was = selected, i = all.indexOf(current()) + (e.key === "j" ? 1 : -1)
     const r = all[Math.min(Math.max(i, 0), all.length - 1)]
-    if (!r || r.dataset.sel === selected) return
+    if (!r || r === current()) return
     select(r)
-    if (!closed()) inspect(r.dataset.sel, false) // the inspector follows the selection
+    if (!closed() && selected !== was) inspect(selected, false) // the inspector follows the selection
   }
 })
 

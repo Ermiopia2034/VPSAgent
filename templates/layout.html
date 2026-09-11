@@ -95,6 +95,8 @@
     </div>
     {{else if .Wait}}<div class="msg"><p>{{.Wait}}</p>{{with .Err}}<p class="dim">{{.}}</p>{{end}}</div>
     {{else if .List}}{{template "list" .}}
+    {{else if eq .View.Key "activity"}}{{template "activity" .}}
+    {{else if .Feed}}{{template "alerts" .}}
     {{else if .Overview}}{{template "overview" .}}
     {{else}}<h1 class="page-title">{{.View.Title}}</h1>{{end}}
   </main>
@@ -124,6 +126,7 @@
     </dl>
   </div>
 </dialog>
+<div id="toasts" class="toasts" aria-live="polite"></div>
 </body>
 </html>{{end}}
 

@@ -1,0 +1,64 @@
+{{/* Activity and Alerts, design.md sections 5.4 and 5.5. The form is outside the swapped feed,
+     as in table.html. Each element with an id below the form is a live region on the first
+     page, see parts in live.go. */}}
+{{define "activity"}}{{$f := .Feed}}
+<div class="view-head">
+  <h1 class="page-title">Activity</h1>
+  <form id="query" class="query" action="/activity" hx-get="/activity" hx-trigger="change, submit" hx-target="#feed" hx-select="#feed" hx-swap="outerHTML" hx-replace-url="true">
+    <div class="seg" role="radiogroup" aria-label="Show">
+      <label><input type="radio" name="show" value="events"{{if eq $f.Show "events"}} checked{{end}}>events</label>
+      <label><input type="radio" name="show" value="alerts"{{if eq $f.Show "alerts"}} checked{{end}}>alerts</label>
+      <label><input type="radio" name="show" value="both"{{if not $f.Show}} checked{{end}}>both</label>
+    </div>
+  </form>
+</div>
+{{template "feed" .}}
+{{end}}
+
+{{define "alerts"}}{{$f := .Feed}}
+<h1 class="page-title">Alerts</h1>
+<section class="block">
+  <h2 class="section-title">Active</h2>
+  {{template "active" $f}}
+</section>
+<section class="block">
+  <div class="view-head">
+    <h2 class="section-title">History</h2>
+    <form id="query" class="query" action="/alerts" hx-get="/alerts" hx-trigger="change, submit" hx-target="#feed" hx-select="#feed" hx-swap="outerHTML" hx-replace-url="true">
+      <select class="select" name="rule" aria-label="Rule"><option value="">all rules</option>{{range $f.Rules}}<option{{if eq . $f.Rule}} selected{{end}}>{{.}}</option>{{end}}</select>
+      <div class="seg" role="radiogroup" aria-label="Severity">
+        <label><input type="radio" name="sev" value="all"{{if not $f.Sev}} checked{{end}}>all</label>
+        <label><input type="radio" name="sev" value="warn"{{if eq $f.Sev "warn"}} checked{{end}}>warn</label>
+        <label><input type="radio" name="sev" value="crit"{{if eq $f.Sev "crit"}} checked{{end}}>crit</label>
+      </div>
+    </form>
+  </div>
+  {{template "feed" .}}
+</section>
+{{end}}
+
+{{define "active"}}<ul id="alerts-active" class="alerts">{{template "alert-lines" .Active}}{{if not .Active}}<li class="empty">No alert is firing.</li>{{end}}</ul>{{end}}
+
+{{define "alert-lines"}}{{range .}}<li data-sel="alert:{{.Key}}"><span class="dot {{.Dot}}"></span><span class="rule">{{.Rule}}</span><span class="msg" title="{{.Msg}}">{{.Msg}}</span><span class="dim">{{.When}}</span></li>{{end}}{{end}}
+
+{{/* One page of entries grouped by day. A day header is a row, so the rows of diff in live.go carry it. */}}
+{{define "feed"}}{{$f := .Feed}}
+<div id="feed" data-view="{{.URL}}">
+  <table class="grid feed">
+    <colgroup><col class="c-time"><col class="c-glyph"><col class="c-kind"><col class="c-subject"><col><col class="c-sev"></colgroup>
+    {{template "feed-body" $f}}
+    <template id="rows-{{$f.ID}}-order"></template>
+  </table>
+  {{template "older" $f}}
+</div>
+{{end}}
+
+{{define "feed-body"}}<tbody id="rows-{{.ID}}">{{range .Rows}}{{template "feed-row" .}}{{else}}<tr><td class="empty" colspan="6">{{.Empty}}</td></tr>{{end}}</tbody>{{end}}
+
+{{define "feed-row"}}{{if .Day}}<tr id="{{.ID}}" class="day"><th colspan="6">{{.Day}}</th></tr>
+{{- else}}<tr id="{{.ID}}"{{with .Sel}} data-sel="{{.}}"{{end}}{{with .Class}} class="{{.}}"{{end}}><td class="c-time">{{.Time}}</td><td class="c-glyph">{{with .Dot}}<span class="dot {{.}}"></span>{{end}}</td><td class="c-kind">{{.Kind}}</td><td{{if .Sev}} colspan="2"{{end}} title="{{.Title}}">{{.Subject}}</td>{{if not .Sev}}<td class="c-detail">{{.Detail}}</td>{{end}}<td class="c-sev">{{.Sev}}</td></tr>{{end}}{{end}}
+
+{{define "older"}}<p id="older" class="older">{{with .Older}}<a href="{{.}}" hx-boost="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-select-oob="#nav,#inspector">Older</a>{{end}}</p>{{end}}
+
+{{/* A toast, design.md section 9. app.js keeps the stack of three and the 8 s. */}}
+{{define "toast"}}<div hx-swap-oob="beforeend:#toasts"><div class="toast {{.Severity}}"><p class="rule">{{.Rule}}</p><p>{{.Msg}}</p>{{with .Inspect}}<button type="button" class="link" data-inspect="{{.}}">{{$.Name}}</button>{{end}}</div></div>{{end}}

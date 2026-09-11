@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -70,6 +71,7 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 		conn  *ConnState
 		frame int64
 	)
+	_, hist := s.st.Since(math.MaxInt64) // a toast is for an alert that comes while the page is open
 	for {
 		changed := s.st.Changed()
 		var js []string
@@ -86,7 +88,11 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if sh.view != nil {
-			for _, d := range sh.diff(s.parts(s.pageData(*sh.view, sh.qs))) {
+			ms := sh.diff(s.parts(s.pageData(*sh.view, sh.qs)))
+			var es []Entry
+			es, hist = s.st.Since(hist)
+			ms[0] += s.toasts(es)
+			for _, d := range ms {
 				if d != "" && write(ctx, c, "<!--"+sh.seq+"-->"+d) != nil {
 					return
 				}
@@ -143,7 +149,7 @@ func (s *Server) parts(vm pageVM) []part {
 			ps = append(ps, s.part("insp-facts", "insp-facts", in), s.part("insp-list", "insp-list", in))
 		}
 	}
-	switch o, l := vm.Overview, vm.List; {
+	switch o, l, f := vm.Overview, vm.List, vm.Feed; {
 	case vm.Auth: // main waits for Retry
 	case o != nil:
 		for _, st := range []stat{o.CPU, o.Mem, o.Disk, o.Load} {
@@ -158,6 +164,11 @@ func (s *Server) parts(vm pageVM) []part {
 			ps = append(ps, s.part("seg-"+sg.Key, "seg", sg))
 		}
 		ps = append(ps, s.part("note", "note", l), s.rows(l.Table))
+	case f != nil && f.Before == 0: // an older page does not change
+		if f.ID == "history" {
+			ps = append(ps, s.part("alerts-active", "active", f))
+		}
+		ps = append(ps, s.part("older", "older", f), s.feedRows(f))
 	}
 	return ps
 }
@@ -175,6 +186,16 @@ func (s *Server) rows(t Table) part {
 	p.rows = []part{}
 	for _, r := range t.Rows {
 		p.rows = append(p.rows, s.part(r.ID, "row", r))
+	}
+	return p
+}
+
+// feedRows is the tbody of a feed. A new entry is a new row, and a day header is a row too.
+func (s *Server) feedRows(f *feedVM) part {
+	p := s.part("rows-"+f.ID, "feed-body", f)
+	p.rows = []part{}
+	for _, r := range f.Rows {
+		p.rows = append(p.rows, s.part(r.ID, "feed-row", r))
 	}
 	return p
 }

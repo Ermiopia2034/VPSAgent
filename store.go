@@ -1,33 +1,52 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"cmp"
 	"encoding/json"
+	"log"
 	"math"
-	"sort"
+	"os"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
 
-// The agent keeps no history, so this process is the only history there is.
-// All buffers are bounded; nothing is written to disk.
+// The agent keeps no history, so this process is the only history there is. Graph frames stay
+// in memory. Events and alerts also go to the history file, so they survive a restart of this
+// server (redesign-plan.md, track B). All buffers are bounded.
 const (
-	frameCap   = 150 // graph frames, 5 min at a 2s cadence: more than the widest graph shows
-	eventCap   = 200
-	feedCap    = 100
-	historyCap = 20        // messages kept for one alert key, for the inspector
-	resolveTTL = time.Hour // the overview shows alerts resolved in the last hour
+	frameCap = 150       // graph frames, 5 min at a 2s cadence: more than the widest graph shows
+	histCap  = 20000     // events and alerts, in memory and in the history file
+	alertTTL = time.Hour // an alert row leaves one hour after its newest message
+	tailScan = 500       // the newest entries that a duplicate or a new entry can hide in
 )
 
-// oneShot rules never send a resolve. They are feed entries, not state rows.
+// oneShot rules never send a resolve. Their rows leave after alertTTL.
 var oneShot = map[string]bool{"container_crash": true, "container_oom": true, "restart_loop": true}
 
+// Entry is one event or one alert of the history, and one line of the history file.
+type Entry struct {
+	Seq    int64  `json:"-"` // order of arrival since start
+	Repeat bool   `json:"-"` // a reminder, or a fire of a key that is already firing: only the alert inspector shows it
+	Event  *Event `json:"event,omitempty"`
+	Alert  *Alert `json:"alert,omitempty"`
+}
+
+func (e Entry) TS() int64 {
+	if e.Alert != nil {
+		return e.Alert.TS
+	}
+	return e.Event.TS
+}
+
+// AlertRow is the newest message of one alert key.
 type AlertRow struct {
 	Alert
-	First   time.Time
-	Last    time.Time
-	Src     string  // ws or webhook
-	History []Alert // newest first: the fire, the reminders and the resolve of this key
+	First int64 // ts of the first fire of this episode
 }
 
 // ConnState is the upstream connection to the agent, design.md section 8.
@@ -45,9 +64,11 @@ type Store struct {
 	recvAt  time.Time
 	frames  [][]byte // graph frames as JSON, oldest first
 	seq     int64    // frames put since start
-	events  []Event  // newest first
-	feed    []Alert  // one-shot alerts, newest first
+	hist    []Entry  // events and alerts, oldest first, in ts order
+	hseq    int64    // entries put since start
 	active  map[string]*AlertRow
+	file    *os.File // the history file, nil without one
+	path    string
 	conn    ConnState
 	changed chan struct{} // closed at each change, so every live socket wakes
 	retry   chan struct{}
@@ -121,52 +142,118 @@ func (s *Store) Frames(after int64) ([][]byte, int64) {
 	return s.frames[min(i, len(s.frames)):], s.seq
 }
 
+// Open reads the history file, and appends each new entry to it. A line that does not decode,
+// such as a line cut by a crash, is skipped.
+func (s *Store) Open(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		var e Entry
+		if json.Unmarshal(sc.Bytes(), &e) == nil && (e.Event == nil) != (e.Alert == nil) {
+			s.add(e)
+		}
+	}
+	s.file, s.path = f, path
+	if len(s.hist) > histCap {
+		s.compact()
+	}
+	return sc.Err()
+}
+
 func (s *Store) PutEvent(e Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.events = append([]Event{e}, s.events...)
-	if len(s.events) > eventCap {
-		s.events = s.events[:eventCap]
-	}
+	s.put(Entry{Event: &e})
 }
 
-// PutAlert accepts frames from the socket and from the webhook. Both paths
-// carry the same payload, so duplicates are merged on key.
-func (s *Store) PutAlert(a Alert, src string) {
+// PutAlert accepts an alert from the socket or from the webhook. Both paths carry the same
+// message, so the second copy is dropped.
+func (s *Store) PutAlert(a Alert) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if oneShot[a.Rule] {
-		for i, f := range s.feed {
-			if i > 20 {
-				break
-			}
-			if f.Key == a.Key && f.TS == a.TS {
-				return
+	for _, e := range s.hist[max(0, len(s.hist)-tailScan):] {
+		if e.Alert != nil && e.Alert.Key == a.Key && e.Alert.TS == a.TS {
+			return
+		}
+	}
+	s.put(Entry{Alert: &a})
+}
+
+// put adds e, appends it to the history file and wakes the live sockets. The caller holds mu.
+func (s *Store) put(e Entry) {
+	s.add(e)
+	if s.file != nil {
+		b, _ := json.Marshal(e)
+		if _, err := s.file.Write(append(b, '\n')); err != nil {
+			log.Printf("history: %v", err)
+		}
+	}
+	if len(s.hist) > histCap {
+		s.compact()
+	}
+	s.notify()
+}
+
+// add puts e in ts order and keeps the alert row of its key. A row goes alertTTL after its newest
+// message. A state alert that fires sends a reminder each 30 minutes (ALERT_REPEAT), so a firing
+// row that goes silent lost its resolve, for example to a restart of the agent (apidoc.md
+// section 8). The caller holds mu.
+func (s *Store) add(e Entry) {
+	s.hseq++
+	e.Seq = s.hseq
+	if a := e.Alert; a != nil {
+		for k, r := range s.active {
+			if a.TS-r.TS >= alertTTL.Milliseconds() {
+				delete(s.active, k)
 			}
 		}
-		s.feed = append([]Alert{a}, s.feed...)
-		if len(s.feed) > feedCap {
-			s.feed = s.feed[:feedCap]
+		r := s.active[a.Key]
+		e.Repeat = a.Firing && !oneShot[a.Rule] && (r != nil && r.Firing || strings.HasPrefix(a.Msg, "still: "))
+		if r == nil || a.Firing && !r.Firing {
+			r = &AlertRow{First: a.TS}
+			s.active[a.Key] = r
+		}
+		r.Alert = *a
+	}
+	i := len(s.hist)
+	for i > 0 && s.hist[i-1].TS() > e.TS() {
+		i--
+	}
+	s.hist = slices.Insert(s.hist, i, e)
+}
+
+// compact drops the oldest quarter of the history and writes the file again. The caller holds mu.
+func (s *Store) compact() {
+	s.hist = slices.Clone(s.hist[len(s.hist)-histCap*3/4:])
+	if s.file == nil {
+		return
+	}
+	var b bytes.Buffer
+	for _, e := range s.hist {
+		j, _ := json.Marshal(e)
+		b.Write(append(j, '\n'))
+	}
+	f, err := os.OpenFile(s.path+".tmp", os.O_WRONLY|os.O_CREATE|os.O_TRUNC|os.O_APPEND, 0o600)
+	if err == nil {
+		if _, err = b.WriteTo(f); err == nil {
+			err = os.Rename(s.path+".tmp", s.path)
+		}
+	}
+	if err != nil {
+		log.Printf("history: compact: %v", err)
+		if f != nil {
+			f.Close()
 		}
 		return
 	}
-	now := time.Now()
-	r, ok := s.active[a.Key]
-	if ok && r.History[0].TS == a.TS {
-		return // the same alert from the other path
-	}
-	if !ok {
-		r = &AlertRow{First: now}
-		s.active[a.Key] = r
-	}
-	r.Alert, r.Last, r.Src = a, now, src
-	r.History = append([]Alert{a}, r.History[:min(len(r.History), historyCap-1)]...)
-	for k, v := range s.active {
-		if !v.Firing && now.Sub(v.Last) > resolveTTL {
-			delete(s.active, k)
-		}
-	}
-	s.notify()
+	s.file.Close()
+	s.file = f
 }
 
 func (s *Store) SetUp() {
@@ -214,37 +301,59 @@ func (s *Store) Snap() (*Snapshot, time.Time, time.Duration) {
 	return s.snap, s.recvAt, s.recvAt.Sub(time.UnixMilli(s.snap.TS))
 }
 
-func (s *Store) Events(n int) []Event {
+// Entries returns up to n entries older than before (a ts, 0 for the newest) that pass keep,
+// newest first, and whether an older one passes too. Entries with the ts of the last one come
+// along, so a page never splits them.
+func (s *Store) Entries(before int64, n int, keep func(Entry) bool) (out []Entry, more bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if n > len(s.events) {
-		n = len(s.events)
+	for _, e := range slices.Backward(s.hist) {
+		switch {
+		case before > 0 && e.TS() >= before, !keep(e):
+		case len(out) < n || e.TS() == out[len(out)-1].TS():
+			out = append(out, e)
+		default:
+			return out, true
+		}
 	}
-	out := make([]Event, n)
-	copy(out, s.events[:n])
-	return out
+	return out, false
 }
 
-// Alerts returns firing rows (worst first), rows that cleared recently, and
-// the one-shot feed.
-func (s *Store) Alerts() (firing, resolved []AlertRow, feed []Alert) {
+// Since returns the entries put after seq, in the order they came, and the newest seq.
+func (s *Store) Since(seq int64) ([]Entry, int64) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, r := range s.active {
-		if r.Firing {
-			firing = append(firing, *r)
-		} else {
-			resolved = append(resolved, *r)
+	var out []Entry
+	for _, e := range s.hist[max(0, len(s.hist)-tailScan):] {
+		if e.Seq > seq {
+			out = append(out, e)
 		}
 	}
-	sort.Slice(firing, func(i, j int) bool {
-		if (firing[i].Severity == "crit") != (firing[j].Severity == "crit") {
-			return firing[i].Severity == "crit"
+	slices.SortFunc(out, func(a, b Entry) int { return cmp.Compare(a.Seq, b.Seq) })
+	return out, s.hseq
+}
+
+// Alerts returns the alert rows with a message in the last hour: firing rows first, crit before
+// warn, then newest first.
+func (s *Store) Alerts() []AlertRow {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	now := time.Now().UnixMilli() // on the agent clock, see Snap
+	if s.snap != nil {
+		now -= s.recvAt.Sub(time.UnixMilli(s.snap.TS)).Milliseconds()
+	}
+	var out []AlertRow
+	for _, r := range s.active {
+		if now-r.TS < alertTTL.Milliseconds() {
+			out = append(out, *r)
 		}
-		return firing[i].TS > firing[j].TS
-	})
-	sort.Slice(resolved, func(i, j int) bool { return resolved[i].TS > resolved[j].TS })
-	feed = make([]Alert, len(s.feed))
-	copy(feed, s.feed)
-	return
+	}
+	weight := func(r AlertRow) int {
+		if !r.Firing {
+			return 0
+		}
+		return 1 + strings.Count(r.Severity, "crit")
+	}
+	slices.SortFunc(out, func(a, b AlertRow) int { return cmp.Or(cmp.Compare(weight(b), weight(a)), cmp.Compare(b.TS, a.TS)) })
+	return out
 }

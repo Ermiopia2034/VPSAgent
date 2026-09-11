@@ -47,6 +47,7 @@ shows and sends only the regions that changed, down to one table row. See
 | `WEBHOOK_TOKEN` | empty | turns on the reliable alert path, see below |
 | `DASH_TITLE` | `Gafat` | wordmark and page title |
 | `TZ` | `UTC` | timezone of the server for the header clock, for example `Europe/Berlin` |
+| `DATA_DIR` | `data`, `/data` in Docker | holds `history.jsonl`: the events and alerts of Activity and Alerts |
 | `PORT` | `8080` | listen port |
 | `FIXTURE` | empty | a saved `GET /snapshot` file. The views show it, and the agent is not used. For development. |
 
@@ -55,8 +56,10 @@ shows and sends only the regions that changed, down to one table row. See
 1. Push this directory to a Git repository.
 2. In Coolify add a new resource, type **Dockerfile** (or **Docker Build Pack**), and select the repository.
 3. Set the environment variables from the table above.
-4. Set the port to `8080` and attach your domain. Coolify terminates TLS.
-5. Deploy. The container answers `GET /healthz` with `ok`, which the Docker healthcheck uses.
+4. Add a persistent storage (a volume) with the destination path `/data`. Without it, each
+   deploy starts an empty history.
+5. Set the port to `8080` and attach your domain. Coolify terminates TLS.
+6. Deploy. The container answers `GET /healthz` with `ok`, which the Docker healthcheck uses.
 
 The dashboard sends no `Origin` header, because it is not a browser. The agent always
 accepts such clients, so `AGENT_ORIGINS` needs no change.
@@ -70,7 +73,9 @@ also POSTs every alert to a webhook. Point that webhook here:
 2. Ask ops to set the agent webhook to
    `https://<your-dashboard>/hooks/<WEBHOOK_TOKEN>/alert`.
 
-Alerts from both paths merge on the alert `key`, so nothing appears twice.
+Alerts from both paths merge on the alert `key`, so nothing appears twice. The agent keeps no
+history, so this server writes each event and alert to `DATA_DIR/history.jsonl`. Activity,
+Alerts and the inspector read it, and it survives a restart.
 
 ## Local use
 

@@ -85,7 +85,7 @@ func stream(ctx context.Context, cfg *Config, st *Store) (bool, error) {
 		if err != nil {
 			return true, err
 		}
-		handleFrame(data, st, "ws")
+		handleFrame(data, st)
 	}
 }
 
@@ -110,7 +110,7 @@ func fetchSnapshot(ctx context.Context, cfg *Config, st *Store) {
 		return
 	}
 	if b, err := io.ReadAll(io.LimitReader(resp.Body, maxFrame)); err == nil {
-		handleFrame(b, st, "rest")
+		handleFrame(b, st)
 	}
 }
 
@@ -130,7 +130,7 @@ func loadFixture(path string, st *Store) error {
 	return nil
 }
 
-func handleFrame(b []byte, st *Store, src string) bool {
+func handleFrame(b []byte, st *Store) bool {
 	var probe struct {
 		Type string `json:"type"`
 	}
@@ -153,7 +153,7 @@ func handleFrame(b []byte, st *Store, src string) bool {
 	case "alert":
 		var a Alert
 		if json.Unmarshal(b, &a) == nil {
-			st.PutAlert(a, src)
+			st.PutAlert(a)
 			return true
 		}
 	}

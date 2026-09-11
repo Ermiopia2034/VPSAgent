@@ -39,6 +39,7 @@ type Config struct {
 	Password     string
 	WebhookToken string
 	Fixture      string // a saved GET /snapshot response that replaces the agent
+	DataDir      string // holds history.jsonl, the events and alerts
 	Secret       []byte
 	Version      string
 }
@@ -59,6 +60,7 @@ func loadConfig() (*Config, error) {
 		Password:     env("DASH_PASSWORD", ""),
 		WebhookToken: env("WEBHOOK_TOKEN", ""),
 		Fixture:      env("FIXTURE", ""),
+		DataDir:      env("DATA_DIR", "data"),
 		Version:      env("SOURCE_COMMIT", strconv.FormatInt(time.Now().Unix(), 36)),
 	}
 	switch u, err := url.Parse(c.AgentURL); {
@@ -306,7 +308,7 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not an alert", http.StatusBadRequest)
 		return
 	}
-	s.st.PutAlert(a, "webhook")
+	s.st.PutAlert(a)
 	log.Printf("webhook: %s %s firing=%v", a.Rule, a.Key, a.Firing)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -341,6 +343,7 @@ type pageVM struct {
 	Alerts   int
 	Crit     bool
 	List     *listVM // Containers and Processes
+	Feed     *feedVM // Activity and Alerts
 	Overview *overviewVM
 	Insp     *inspVM // the sel query value, design.md section 6
 }
@@ -375,28 +378,38 @@ func (s *Server) page(v view) http.HandlerFunc {
 func (s *Server) pageData(v view, qs url.Values) pageVM {
 	snap, _, off := s.st.Snap()
 	conn := s.st.Conn()
-	firing, resolved, _ := s.st.Alerts()
-	vm := pageVM{View: v, URL: v.Path, Live: conn.Up, Auth: conn.Auth, Alerts: len(firing)}
-	for _, a := range firing {
-		vm.Crit = vm.Crit || a.Severity == "crit"
+	rows := s.st.Alerts()
+	vm := pageVM{View: v, URL: v.Path, Live: conn.Up, Auth: conn.Auth}
+	for _, a := range rows {
+		if a.Firing {
+			vm.Alerts++
+			vm.Crit = vm.Crit || a.Severity == "crit"
+		}
 	}
 	if snap != nil {
 		vm.Host = snap.Host
 	}
 	switch {
 	case conn.Auth: // main shows the message and Retry, and does not poll
+	case v.Key == "activity": // the history needs no snapshot
+		vm.Feed = s.activity(qs, snap, off)
+	case v.Key == "alerts":
+		vm.Feed = s.alertsView(qs, snap, off, rows)
 	case snap == nil && conn.Up:
 		vm.Wait = "Agent is starting."
 	case snap == nil:
 		vm.Wait, vm.Err = "Connecting to the agent.", conn.Err
 	case v.Key == "overview":
-		vm.Overview = overview(snap, firing, resolved)
+		vm.Overview = overview(snap, rows, off)
 	case v.Key == "containers" || v.Key == "processes":
 		vm.List = list(v, snap, qs)
 	}
 	q := url.Values{}
-	if vm.List != nil {
+	switch {
+	case vm.List != nil:
 		q = vm.List.Query()
+	case vm.Feed != nil:
+		q = vm.Feed.Query()
 	}
 	if vm.Insp = s.inspector(snap, qs.Get("sel"), off); vm.Insp != nil {
 		q.Set("sel", vm.Insp.Sel)

@@ -52,15 +52,14 @@ the two middle rows. A zero rate is a band of dots at the centre, and a gap is e
 a ramp, a sawtooth, a spike, a flatline, gaps, and 40 sparklines. It shows the frame rate and
 the slowest frame, for the exit check of M2. It is not in the nav.
 
-**History is in memory only.** The store keeps the last 150 graph frames, 5 minutes at 2 s,
-which is more than the widest graph shows. A restart clears it. The agent has no history
-either. A longer history needs a time series database; that is a new component, so it is not
-here.
+**Graph history is in memory only.** The store keeps the last 150 graph frames, 5 minutes at
+2 s, which is more than the widest graph shows. A restart clears it. A longer history needs a
+time series database; that is a new component, so it is not here. Events and alerts go to a
+file, see M5.
 
-**Alerts merge on `key`.** Threshold rules are state rows, and they update in place until
-they resolve. One shot rules (`container_crash`, `container_oom`, `restart_loop`) never
-resolve, so they go to a feed with a timestamp. A resolved row disappears one hour after it
-cleared, because the Overview shows alerts resolved in the last hour.
+**Alerts merge on `key`.** Each key has one row, its newest message, updated in place. A row
+leaves one hour after its newest message, because the Overview shows alerts resolved in the
+last hour. See M5 for one-shot rules and for a firing row that goes silent.
 
 **Two CPU scales are kept apart.** `cpu.total` is 0..100 for the machine. A process or a
 container can show more than 100 %, because 100 % is one saturated core. The column
@@ -212,6 +211,61 @@ inspector shows a check for a moment.
 the focus to the new element with the same id, so a keyboard user does not lose the copy control
 of the inspector at each frame.
 
+## Alerts and activity (M5)
+
+**The history file** (redesign-plan.md track B). `DATA_DIR/history.jsonl` has one event or
+alert as JSON on each line, in the order they came. The server reads it at start and appends
+each new entry. It keeps 20000 entries; at 20001 it writes the newest three quarters to a new
+file. A JSON Lines file needs no database and no dependency. Without a writable directory the
+server logs the error, and the history stays in memory.
+
+**Repeats.** A reminder (`still:`) and a fire of a key that fires already are repeats. The
+second kind comes when the agent restarts while a condition is true (apidoc.md section 8). A
+repeat updates the row of its key, and only the alert timeline of the inspector shows it: not
+Activity, the alert history, recent activity or a toast. A message with the key and the ts of
+one of the newest 500 entries is the copy from the other path, and is dropped.
+
+**One-shot rules are active for one hour.** `container_crash`, `container_oom` and
+`restart_loop` never resolve. design.md section 9 and the exit check of M5 increment the
+sidebar count for a crash, and the risk note of M5 forbids a crash row that stays active
+forever. So a one-shot row is active until one hour after its newest fire. A crash loop is one
+row, updated in place. The row shows the age of the newest fire, not "firing".
+
+**A firing row that goes silent leaves after one hour.** The agent sends a reminder each 30
+minutes (`ALERT_REPEAT`) while a state alert fires. No message for one hour means a lost
+resolve, for example a restart of the agent after the condition cleared. If ops set
+`ALERT_REPEAT` over one hour, a firing row leaves between two reminders.
+
+**Pages of 100 entries, not days.** The plan asks for a feed paginated by day, but a restart
+loop can make thousands of events in a day. A page is the newest 100 entries older than
+`before` (a ts), and the entries at the ts of its last one. Day headers stay. The first page is
+live, and it is a window on the newest 100, so its Older link is live too. An older page does
+not change.
+
+**A day header is a row** of the feed table, so the row diff of M3 sends and places it like any
+row. It sticks at the top of main.
+
+**What a row opens.** In Activity, a row whose container is in the snapshot opens the
+container (design.md section 5.4), and another alert row opens the alert. In the alert history
+a row opens the alert. A removed container, such as `test-crash`, has no inspector.
+
+**Event colour.** A `die` with exit code 0 is plain text (design.md section 5.4). Another exit
+code is crit, 143 is warn (flag 7), and `oom` and `unhealthy` are crit. The colour is on the
+kind and the detail.
+
+**Rows can share a selection.** The events of one container in Activity have the same
+`data-sel`. app.js keeps the marked row while it has the selection, and j and k move by row.
+
+**Toasts** come from the socket, for the first fire of an alert. Each socket keeps the newest
+entry it saw. Esc dismisses the toasts before the rest of the Esc cascade. The toast "N new
+alerts" has a crit border when one of its toasts was crit.
+
+**Activity and Alerts need no snapshot.** They show the history while the agent is down,
+because reading back is their job.
+
+**The Active list** shows the firing rows, then a resolved row for 30 s with an `ok` dot
+(design.md section 5.5). A reminder shows the message of its fire, without `still: `.
+
 ## Flags raised, and what was done
 
 Items 1 to 8 were done in the dashboard before the redesign. M0 removed its templates, the
@@ -289,8 +343,8 @@ for M1, M3 and M5 to read.
     it do not fit in the 88 px of design.md section 2.
 24. **Overview container rows are the full row of the Containers view.** design.md section 5.1
     says the row format is the same; its drawing shows fewer columns.
-25. **The Overview alerts block has no one-shot alerts.** design.md section 5.1 names active
-    alerts and alerts resolved in the last hour. A crash goes to Activity in M5.
+25. **One-shot alerts are active for one hour** since M5, so the Overview alerts block shows
+    them with the other active rows. See "One-shot rules are active for one hour".
 26. **Rates are "7.2 KB/s"**, as design.md section 12 writes them, with one decimal.
 27. **The load sparkline scales to cores × 1.5**, the `load_high` line, and its dots turn crit
     at that line.
@@ -327,15 +381,24 @@ for M1, M3 and M5 to read.
     Facts with no value, such as the cpu of a stopped container, are not shown.
 37. **The memory sparkline** scales to the limit of a limited container, and to its own peak for
     an unlimited one. On a scale of host RAM, most containers are a flat line at the bottom.
-38. **Recent activity and alert history are in memory until M5**: the last 200 events, the
-    one-shot feed, and 20 messages for each state alert. A state alert goes one hour after it
-    resolves, and its inspector then says "This alert is no longer in memory."
+38. **Recent activity and the alert timeline read the history file** since M5. The timeline
+    shows the newest 20 messages of the key, with the reminders.
 39. **Graph frames have two more series:** `m-<container id>` (memory in bytes) and `p-<pid>`
     (process cpu). A frame is about twice as big. The socket compresses the repeated keys.
 40. **Motion comes in M7.** The inspector appears without the slide of design.md section 10.
 41. **The sidebar row "Search and commands" did not fit.** With its `Ctrl K` hint it needs
     about 200 px, and a 220 px sidebar with 16 px padding gives 187 px, so the hint touched the
     border. The gap in a sidebar row is now 8 px, and this row has 8 px padding at the right.
+42. **Coolify needs a persistent storage at `/data`** for the history file. Without it, each
+    deploy starts an empty history, which is the loss that track B is there to stop.
+43. **Pages are 100 entries, not days**, and **a firing row leaves after one hour of silence**.
+    See M5 for both.
+44. **A paused page drops toasts**, as it drops the other HTML. design.md section 9 does not
+    say. The sidebar count shows the alert after resume.
+45. **Motion in M5.** The new Activity row fades in over 200 ms and a toast rises and fades
+    (design.md section 10), with `prefers-reduced-motion`. The inspector slide stays in M7
+    (flag 40). Only a row that the page did not show before fades. A row that changes, for
+    example when its container comes into the snapshot, comes again without a fade.
 
 ## Open points, in order of value
 
@@ -344,7 +407,5 @@ for M1, M3 and M5 to read.
 2. **More than one host.** The agent schema has no server id. A second VPS needs a second
    agent and a second instance of this dashboard, or a `serverId` added here. The config
    would become a list.
-3. **Alert history across restarts.** Alerts live in memory. If push notifications must not
-   repeat, store them, and deduplicate on `key`.
-4. **Control actions.** Restart a container, stop a process. The agent is read only today,
+3. **Control actions.** Restart a container, stop a process. The agent is read only today,
    so this is server side work first, with an authorization model.

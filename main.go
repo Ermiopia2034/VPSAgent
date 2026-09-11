@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -21,6 +22,12 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 	st := NewStore()
+	// Without the file the dashboard still runs, and events and alerts stay in memory.
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		log.Printf("history: %v", err)
+	} else if err := st.Open(filepath.Join(cfg.DataDir, "history.jsonl")); err != nil {
+		log.Printf("history: %v", err)
+	}
 	srv, err := newServer(cfg, st, assets)
 	if err != nil {
 		log.Fatalf("templates: %v", err)

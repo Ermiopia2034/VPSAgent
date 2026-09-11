@@ -40,7 +40,6 @@ type graphVM struct {
 
 // entry is one event or alert of a list.
 type entry struct {
-	TS                             int64
 	Time, Dot, Kind, Text, Inspect string
 }
 
@@ -86,18 +85,18 @@ func (s *Server) inspectContainer(in *inspVM, snap *Snapshot, id string, off tim
 		{Label: "state", Text: state, Glyph: glyph(c, exitCode(c.Status))}, {Label: "status", Text: c.Status},
 		{Label: "cpu", Text: cpu}, {Label: "memory", Text: memText(c, snap.Mem.Total)}}
 
-	// Recent activity comes from memory until the alert store of redesign-plan.md M5.
+	// The last ten events and alerts of the container, from the history, without reminders.
 	in.List = "Recent activity"
-	for _, e := range s.st.Events(eventCap) {
-		if e.Container == c.Name {
-			in.Items = append(in.Items, eventEntry(e, off))
+	es, _ := s.st.Entries(0, 10, func(e Entry) bool {
+		return !e.Repeat && (e.Event != nil && e.Event.Container == c.Name || e.Alert != nil && alertContainer(e.Alert.Key) == c.Name)
+	})
+	for _, e := range es[:min(10, len(es))] { // Entries adds the entries at the ts of the tenth
+		if e.Event != nil {
+			in.Items = append(in.Items, eventEntry(*e.Event, off))
+		} else {
+			in.Items = append(in.Items, alertEntry(*e.Alert, off, true))
 		}
 	}
-	for _, a := range s.alerts(func(key string) bool { return alertContainer(key) == c.Name }) {
-		in.Items = append(in.Items, alertEntry(a, off, true))
-	}
-	slices.SortStableFunc(in.Items, func(a, b entry) int { return cmp.Compare(b.TS, a.TS) })
-	in.Items = in.Items[:min(10, len(in.Items))]
 }
 
 func inspectProcess(in *inspVM, snap *Snapshot, pid string) {
@@ -117,17 +116,20 @@ func inspectProcess(in *inspVM, snap *Snapshot, pid string) {
 		{Label: "rss", Text: fmtBytes(p.RSS)}, {Label: "cpu", Text: fmt.Sprintf("%.1f%%", p.CPUPct)}}
 }
 
-// inspectAlert shows the history of one key. The header shows the rule and the key.
+// inspectAlert shows the messages of one key: the fire, the reminders and the resolve. The header
+// shows the rule and the key.
 func (s *Server) inspectAlert(in *inspVM, snap *Snapshot, key string, off time.Duration) {
-	hist := s.alerts(func(k string) bool { return k == key })
+	hist, _ := s.st.Entries(0, 200, func(e Entry) bool { return e.Alert != nil && e.Alert.Key == key })
 	if len(hist) == 0 {
-		in.Gone, in.Note = true, "This alert is no longer in memory."
+		in.Gone, in.Note = true, "The history has no message for this alert."
 		return
 	}
-	a, first := hist[0], hist[len(hist)-1]
-	for _, h := range hist {
-		if h.Firing {
-			first = h // the oldest fire
+	a, first := *hist[0].Alert, hist[0].TS()
+	for i, h := range hist { // the first fire of the newest episode
+		if h.Alert.Firing {
+			first = h.TS()
+		} else if i > 0 && hist[i-1].Alert.Firing {
+			break
 		}
 	}
 	sev := a.Severity
@@ -139,7 +141,7 @@ func (s *Server) inspectAlert(in *inspVM, snap *Snapshot, key string, off time.D
 	}
 	in.Title, in.Sub = a.Rule, a.Key
 	in.Facts = []fact{{Label: "severity", Text: sev, Dot: alertDot(a)},
-		{Label: "first fired", Text: ago(local(first.TS, off))}, {Label: "last seen", Text: ago(local(a.TS, off))}}
+		{Label: "first fired", Text: ago(local(first, off))}, {Label: "last seen", Text: ago(local(a.TS, off))}}
 	if name := alertContainer(key); name != "" {
 		f := fact{Label: "container", Text: name}
 		if i := slices.IndexFunc(snap.Containers, func(c Container) bool { return c.Name == name }); i >= 0 {
@@ -148,28 +150,9 @@ func (s *Server) inspectAlert(in *inspVM, snap *Snapshot, key string, off time.D
 		in.Facts = append(in.Facts, f)
 	}
 	in.List = "History"
-	for _, h := range hist[:min(historyCap, len(hist))] {
-		in.Items = append(in.Items, alertEntry(h, off, false))
+	for _, h := range hist[:min(20, len(hist))] {
+		in.Items = append(in.Items, alertEntry(*h.Alert, off, false))
 	}
-}
-
-// alerts returns the alerts in memory whose key passes in, newest first: the history of each
-// state row, and the one-shot feed.
-func (s *Server) alerts(in func(key string) bool) []Alert {
-	firing, resolved, feed := s.st.Alerts()
-	var out []Alert
-	for _, r := range append(firing, resolved...) {
-		if in(r.Key) {
-			out = append(out, r.History...)
-		}
-	}
-	for _, a := range feed {
-		if in(a.Key) {
-			out = append(out, a)
-		}
-	}
-	slices.SortStableFunc(out, func(a, b Alert) int { return cmp.Compare(b.TS, a.TS) })
-	return out
 }
 
 // alertContainer is the container name in the key of a container rule, apidoc.md section 3.3.
@@ -191,7 +174,7 @@ func alertDot(a Alert) string {
 // alertEntry is an alert in a list. In the activity of a container it names its rule and opens
 // the alert.
 func alertEntry(a Alert, off time.Duration, link bool) entry {
-	e := entry{TS: a.TS, Time: ago(local(a.TS, off)), Dot: alertDot(a), Text: a.Msg}
+	e := entry{Time: ago(local(a.TS, off)), Dot: alertDot(a), Text: a.Msg}
 	if link {
 		e.Kind, e.Inspect = a.Rule, "alert:"+a.Key
 	}
@@ -200,17 +183,7 @@ func alertEntry(a Alert, off time.Duration, link bool) entry {
 
 // eventEntry is a Docker event in a list, as design.md section 5.4 writes it: "die", "exitCode 137".
 func eventEntry(e Event, off time.Duration) entry {
-	var attrs []string
-	for _, k := range []string{"exitCode", "signal", "health"} {
-		switch v := e.Attrs[k]; {
-		case v == "":
-		case k == "health":
-			attrs = append(attrs, v)
-		default:
-			attrs = append(attrs, k+" "+v)
-		}
-	}
-	return entry{TS: e.TS, Time: ago(local(e.TS, off)), Kind: strings.TrimPrefix(e.Kind, "container."), Text: strings.Join(attrs, " · ")}
+	return entry{Time: ago(local(e.TS, off)), Kind: strings.TrimPrefix(e.Kind, "container."), Text: attrText(e)}
 }
 
 // local is an agent timestamp on the clock of this host, see Store.Snap.
@@ -249,8 +222,9 @@ func (s *Server) palette(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	seen := map[string]bool{}
-	for _, a := range s.alerts(func(string) bool { return true }) {
-		if !seen[a.Key] {
+	es, _ := s.st.Entries(0, 200, func(e Entry) bool { return e.Alert != nil && !e.Repeat })
+	for _, e := range es {
+		if a := e.Alert; !seen[a.Key] {
 			seen[a.Key] = true
 			items = append(items, paletteItem{Group: "alerts", Sel: "alert:" + a.Key, Title: a.Rule, Detail: a.Msg, Keys: []string{a.Key, a.Msg}})
 		}

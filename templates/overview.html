@@ -45,6 +45,4 @@
 
 {{define "top-more"}}<p id="top-more" class="more">{{with .More}}<a href="/containers">… {{.}} more</a>{{end}}</p>{{end}}
 
-{{define "ov-alerts"}}<ul id="ov-alerts" class="alerts">
-  {{- range .Alerts}}<li data-sel="alert:{{.Key}}"><span class="dot {{if not .Firing}}ring faint{{else if eq .Severity "crit"}}crit{{else}}warn{{end}}"></span><span class="rule">{{.Rule}}</span><span class="msg">{{.Msg}}</span><span class="dim">{{if .Firing}}firing{{else}}resolved{{end}} {{.Ago}}</span></li>
-  {{- else}}<li class="empty">No alerts in the last hour.</li>{{end}}</ul>{{end}}
+{{define "ov-alerts"}}<ul id="ov-alerts" class="alerts">{{template "alert-lines" .Alerts}}{{if not .Alerts}}<li class="empty">No alerts in the last hour.</li>{{end}}</ul>{{end}}

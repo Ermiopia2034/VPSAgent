@@ -38,7 +38,7 @@ func loaded(t *testing.T) *Store {
 	t.Helper()
 	st := NewStore()
 	for _, f := range []string{sampleSnapshot, sampleEvent, sampleAlert, sampleCrash} {
-		if !handleFrame([]byte(f), st, "ws") {
+		if !handleFrame([]byte(f), st) {
 			t.Fatalf("frame not accepted: %.40s", f)
 		}
 	}
@@ -61,12 +61,11 @@ func TestSchema(t *testing.T) {
 	if got := trimName(snap.Containers[0].Name); got != "core" {
 		t.Fatalf("coolify suffix not trimmed: %q", got)
 	}
-	firing, _, feed := st.Alerts()
-	if len(firing) != 1 || len(feed) != 1 {
-		t.Fatalf("alert routing wrong: %d firing, %d feed", len(firing), len(feed))
+	if rows := st.Alerts(); len(rows) != 2 || !rows[0].Firing || rows[0].Severity != "crit" {
+		t.Fatalf("alert rows: %+v", rows)
 	}
-	if len(st.Events(10)) != 1 {
-		t.Fatal("event not stored")
+	if es, _ := st.Entries(0, 10, func(Entry) bool { return true }); len(es) != 3 {
+		t.Fatalf("%d entries in the history, want the event and the two alerts", len(es))
 	}
 }
 
@@ -94,7 +93,7 @@ func TestPages(t *testing.T) {
 			t.Fatalf("%s: html/template blanked a value", v.Path)
 		case !strings.Contains(body, `href="`+v.Path+`" aria-current="page"`):
 			t.Fatalf("%s: nav does not mark the view as current", v.Path)
-		case !strings.Contains(body, "mail.gafattechnologies.com") || !strings.Contains(body, "1 alert"):
+		case !strings.Contains(body, "mail.gafattechnologies.com") || !strings.Contains(body, "2 alerts"):
 			t.Fatalf("%s: header or alerts row lost the store data", v.Path)
 		}
 	}

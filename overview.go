@@ -12,9 +12,22 @@ type stat struct {
 	Crit                    bool // its alert is firing
 }
 
+// alertLine is an alert row as the Overview and the Alerts view write it. A reminder keeps the
+// message of its fire, without "still: ".
 type alertLine struct {
 	AlertRow
-	Ago string
+	Dot, Msg, When string
+}
+
+func line(r AlertRow, off time.Duration) alertLine {
+	l := alertLine{AlertRow: r, Dot: alertDot(r.Alert), Msg: strings.TrimPrefix(r.Msg, "still: "), When: ago(local(r.TS, off))}
+	switch {
+	case !r.Firing:
+		l.When = "resolved " + l.When
+	case !oneShot[r.Rule]: // a one-shot alert is a moment, not a state
+		l.When = "firing " + ago(local(r.First, off))
+	}
+	return l
 }
 
 type overviewVM struct {
@@ -28,10 +41,10 @@ type overviewVM struct {
 	Alerts               []alertLine
 }
 
-func overview(snap *Snapshot, firing, resolved []AlertRow) *overviewVM {
+func overview(snap *Snapshot, rows []AlertRow, off time.Duration) *overviewVM {
 	hot := map[string]bool{}
-	for _, a := range firing {
-		hot[a.Key] = true
+	for _, a := range rows {
+		hot[a.Key] = a.Firing
 	}
 	h, m := snap.Host, snap.Mem
 	o := &overviewVM{Cores: len(snap.CPU.PerCore), LoadMax: float64(h.Cores) * 1.5,
@@ -63,16 +76,10 @@ func overview(snap *Snapshot, firing, resolved []AlertRow) *overviewVM {
 	t.key()
 	o.Top = t
 
-	// Active first, then anything resolved in the last hour, capped at five.
-	for _, a := range firing {
-		o.Alerts = append(o.Alerts, alertLine{a, ago(a.First)})
+	// Active first, then anything resolved in the last hour, capped at five. The rows are in that order.
+	for _, a := range rows[:min(5, len(rows))] {
+		o.Alerts = append(o.Alerts, line(a, off))
 	}
-	for _, a := range resolved {
-		if time.Since(a.Last) < time.Hour {
-			o.Alerts = append(o.Alerts, alertLine{a, ago(a.Last)})
-		}
-	}
-	o.Alerts = o.Alerts[:min(5, len(o.Alerts))]
 	return o
 }
 

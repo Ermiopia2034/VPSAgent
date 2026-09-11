@@ -108,7 +108,20 @@ htmx.onLoad((el) => {
     sync()
   }
   if (el.dataset?.order) reorder(el)
+  fade(el)
 })
+
+// A feed row that the socket brings, and that this page did not show before, is a new entry. It
+// fades in (design.md section 5.4). A changed row comes again without a fade, and a new page or a
+// filter shows its rows at once.
+const seen = new Set()
+function fade(el) {
+  const socket = el.matches(".feed tbody, .feed tr")
+  for (const tr of el.matches(".feed tr") ? [el] : el.querySelectorAll(".feed tr")) {
+    if (socket && !seen.has(tr.id)) tr.classList.add("new")
+    seen.add(tr.id)
+  }
+}
 
 // reorder puts the rows of a live table in the order the server sent, see diff in live.go. A
 // changed row arrives at the end of its table. Only rows out of place move.

@@ -33,7 +33,7 @@
   <ul class="timeline">
     {{- range $.Items}}<li><span class="dim">{{.Time}}</span><span>{{with .Dot}}<span class="dot {{.}}"></span>{{end}}</span>
       {{- if .Inspect}}<button type="button" class="link" data-inspect="{{.Inspect}}">{{.Kind}}</button>{{else}}<span>{{.Kind}}</span>{{end}}<span class="dim" title="{{.Text}}">{{.Text}}</span></li>
-    {{- else}}<li class="empty">No events or alerts for this container since the dashboard started.</li>{{end}}
+    {{- else}}<li class="empty">No events or alerts for this container in the history.</li>{{end}}
   </ul>{{end -}}
 </div>{{end}}
 
