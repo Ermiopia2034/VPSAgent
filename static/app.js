@@ -4,6 +4,7 @@
 // elements up when they run, because a history restore replaces the body.
 const root = document.documentElement.dataset
 const light = matchMedia("(prefers-color-scheme: light)")
+const still = matchMedia("(prefers-reduced-motion: reduce)")
 const $ = (id) => document.getElementById(id)
 
 function save(key, value) {
@@ -32,7 +33,7 @@ let selected = null
 const rows = () => [...document.querySelectorAll("#main [data-sel]")]
 const row = (sel) => rows().find((r) => r.dataset.sel === sel)
 const current = () => document.querySelector("#main [data-sel][aria-current]")
-const closed = () => $("inspector")?.hidden ?? true
+const closed = () => sliding > 0 || ($("inspector")?.hidden ?? true)
 
 function select(r) {
   current()?.removeAttribute("aria-current")
@@ -43,19 +44,39 @@ function select(r) {
 
 // inspect opens sel in the inspector, or closes it for "". The URL carries sel (design.md
 // section 14): an open adds a history entry, a move or a close replaces it. htmx restores an
-// entry on Back only when its state says htmx, as it marks an entry before its own push. A close
-// hides at once, and its request brings the view without sel for the socket. hx-sync on the
-// inspector aborts an older request.
+// entry on Back only when its state says htmx, as it marks an entry before its own push. The
+// request brings the view with the new sel for the socket. hx-sync on the inspector aborts an
+// older request.
+// A close slides the panel out first (design.md section 10), and the request waits for the
+// slide, because the response would replace the panel and cut it short.
+let opening = false, sliding = 0
 function inspect(sel, push) {
   const u = new URL(location)
   sel ? u.searchParams.set("sel", sel) : u.searchParams.delete("sel")
   if (push) history.replaceState({ htmx: true }, "", location.href)
   history[push ? "pushState" : "replaceState"]({ htmx: true }, "", u)
-  if (!sel) {
-    $("inspector").hidden = true
-    $("inspector").querySelector("[name=sel]")?.remove() // the filter form must not send the old sel
+  const insp = $("inspector")
+  const load = () => htmx.ajax("GET", u.pathname + u.search, { source: "#inspector", target: "#inspector", select: "#inspector", swap: "outerHTML" })
+  clearTimeout(sliding)
+  sliding = 0
+  if (sel) {
+    opening = closed() // only an open from closed slides in: not a move with j or k
+    insp.classList.remove("out")
+    return load()
   }
-  htmx.ajax("GET", u.pathname + u.search, { source: "#inspector", target: "#inspector", select: "#inspector", swap: "outerHTML" })
+  insp.classList.remove("in")
+  insp.querySelector("[name=sel]")?.remove() // the filter form must not send the old sel
+  if (still.matches) {
+    insp.hidden = true
+    return load()
+  }
+  insp.classList.add("out")
+  sliding = setTimeout(() => {
+    insp.hidden = true
+    insp.classList.remove("out")
+    sliding = 0
+    load()
+  }, 140)
 }
 
 const show = (sel) => (closed() || $("inspector").querySelector("[name=sel]").value !== sel) && inspect(sel, true)
@@ -65,8 +86,13 @@ const go = (url) => htmx.ajax("GET", url, { source: "#nav", target: "#main", sel
 
 document.addEventListener("htmx:load", ({ target: el }) => {
   if (el.classList?.contains("toast")) return toast(el)
-  const sel = (el.id === "inspector" ? el : el.querySelector?.("#inspector"))?.querySelector("[name=sel]")?.value
+  const insp = el.id === "inspector" ? el : el.querySelector?.("#inspector")
+  const sel = insp?.querySelector("[name=sel]")?.value
   if (sel) selected = sel
+  if (insp) {
+    insp.classList.toggle("in", opening && !insp.hidden && !still.matches)
+    opening = false
+  }
   // Rows can share a sel, as the events of one container in Activity, so the marked row stays while it has the selection.
   let r = current()
   if (r?.dataset.sel !== selected) {

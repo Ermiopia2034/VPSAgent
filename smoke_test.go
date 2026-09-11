@@ -209,3 +209,26 @@ func TestAuthAndWebhook(t *testing.T) {
 		t.Fatalf("webhook with junk: got %d", w.Code)
 	}
 }
+
+// design.md section 10: motion is spent on four things, and redesign-plan.md M7 asks for
+// nothing outside it. So the stylesheet may name motion only for the inspector, a new feed
+// row and a toast, and it must answer prefers-reduced-motion.
+func TestMotionBudget(t *testing.T) {
+	b, err := fs.ReadFile(assets, "static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(b)
+	budget := regexp.MustCompile(`^\s*(\.inspector\.(in|out)|\.feed tr\.new|\.toast(\.out)?)[\s,{]`)
+	for _, line := range strings.Split(css, "\n") {
+		if !strings.Contains(line, "animation") && !strings.Contains(line, "transition") {
+			continue
+		}
+		if !budget.MatchString(line) {
+			t.Errorf("motion outside the budget of design.md section 10: %s", strings.TrimSpace(line))
+		}
+	}
+	if !strings.Contains(css, "@media (prefers-reduced-motion: reduce)") {
+		t.Error("the stylesheet does not answer prefers-reduced-motion")
+	}
+}

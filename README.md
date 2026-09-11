@@ -37,6 +37,10 @@ inspector over the view under that, and one column with bottom tabs under 768px.
 answers "is anything wrong" at 2am, so it is not a narrowed desktop: a row is two lines, the
 inspector is a full screen sheet, and a long press on the live dot pauses.
 
+**Motion is four things** (design.md section 10): the dot graphs repaint, the inspector slides,
+a new Activity row fades in, a toast rises. Nothing else moves, a test keeps it that way, and
+`prefers-reduced-motion` removes all but the repaint.
+
 **Live data.** Each page keeps one websocket to this server. The server keeps what that page
 shows and sends only the regions that changed, down to one table row. See
 [docs/NOTES.md](docs/NOTES.md), "Live data".

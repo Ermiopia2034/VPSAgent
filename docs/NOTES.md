@@ -305,6 +305,30 @@ on many, and a 2px dot on a 4px pitch then falls between device pixels and blurs
 rounds each dot edge to a whole device pixel, so the grid is crisp at any ratio. The pitch can
 differ by one device pixel between two columns, which is invisible at that size.
 
+## Polish (M7)
+
+**The inspector slides.** design.md section 10 gives it 180 ms in and 140 ms out, and flag 40
+left it for here. Only an open from closed slides: app.js sets a flag before the request and
+adds `.in` to the panel that the swap brings, so a first paint, a live swap and a move with j or
+k do not replay it. A close slides out first and holds its request for those 140 ms, because the
+response replaces the panel and would cut the slide on a fast server. `.app` clips, so the panel
+outside the grid adds no scrollbar. `prefers-reduced-motion` removes both, and the panel appears.
+
+**Motion is only the four of section 10.** `TestMotionBudget` reads app.css and fails on an
+`animation` or a `transition` outside the inspector, a new feed row and a toast. A stray hover
+transition is the tell that M7 is there to remove, and a test finds it sooner than an eye does.
+
+**Contrast, measured in both themes.** `text-3` is 2.9:1 on the light canvas and 3.9:1 on the
+dark one, under the 4.5:1 of small text. design.md section 2 gives it to "disabled,
+placeholders, de-emphasized", and the same table gives labels to `text-2`. So the key hints, the
+filter icon, the segment counts, the core numbers, the palette group names and the copy control
+took `text-2`, and `text-3` kept what the doc names for it: the placeholders, "no swap", the
+stopped glyph and the lost ink of section 8. The palette itself did not change.
+
+**Focus is visible on every control.** The filter box showed focus with `border-strong` alone,
+which is 1.7:1 against its ground, so it takes the accent ring of every other control beside it.
+The sign in field had `outline: none` and now uses the ring.
+
 ## Flags raised, and what was done
 
 Items 1 to 8 were done in the dashboard before the redesign. M0 removed its templates, the
@@ -447,6 +471,20 @@ for M1, M3 and M5 to read.
 48. **A canvas with no size is not drawn.** The phone sheet can hold canvases while it is hidden.
     The device pixel scale is the backing store width over the css width, so a zero width would
     divide by zero; `redraw` now leaves such a canvas alone instead of resizing it to nothing.
+
+49. **The alerts count badge was a filled severity block.** `canvas` on `warn` is 3.4:1 in the
+    light theme, under the bar for 11.5 px text, and design.md section 0 keeps status out of
+    coloured blocks. The badge is now the count in `text` on `surface-2` with the severity as a
+    1 px border, which is a graphical object at 3.2:1 or more in both themes.
+50. **A border is 1.2:1 to 1.4:1 against its ground.** design.md section 2 asks for exactly
+    that ("layered by tone instead of by shadow. Borders do the work"). So a border never
+    carries focus or state alone: the ring is `accent`, and a selected row also has its 2 px bar.
+51. **`warn` as text is 3.4:1 in the light theme.** The Activity feed colours a SIGTERM row with
+    it (flag 7). It is the colour of design.md section 2 and the row also carries the exit code
+    and, for an alert, the severity word, so the colour is not the only carrier. Repainting a
+    token of the doc needs the doc to change first.
+52. **The motion of section 10 is now complete.** Flag 40 said the inspector slide waits for
+    M7. It is in, and the budget has a test.
 
 ## Open points, in order of value
 
