@@ -39,26 +39,32 @@ and Activity.
 
 ### Color, dark (default)
 
-The base is a deep slate with a blue lean, deliberately not black. Surfaces step up in
-lightness, never in shadow.
+The base is a neutral near-black, deliberately not black. Surfaces step up in lightness, never
+in shadow. There is no hue in the base: an instrument that is tinted reads as a product, and a
+tint next to `warn` makes the eye argue about which one is the status.
 
 | Token | Hex | Use |
 |---|---|---|
-| `canvas` | `#131720` | page background |
-| `surface` | `#1A1F2A` | panels, sidebar, inspector |
-| `surface-2` | `#212837` | hovered rows, selected rows, inputs |
-| `border` | `#2A3242` | all dividers and panel edges |
-| `border-strong` | `#3A4457` | focused inputs, active tab underline |
-| `text` | `#E6EAF2` | primary |
-| `text-2` | `#9AA4B8` | secondary, labels, timestamps |
-| `text-3` | `#6B7590` | disabled, placeholders, de-emphasized numbers |
-| `accent` | `#8DA2FB` | focus ring, links, selection, active nav, the command palette highlight |
+| `canvas` | `#0E0F11` | page background |
+| `surface` | `#16181B` | panels, sidebar, inspector |
+| `surface-2` | `#1F2226` | hovered rows, selected rows, inputs |
+| `border` | `#2A2E33` | all dividers and panel edges |
+| `border-strong` | `#3B4048` | focused inputs, active tab underline |
+| `text` | `#EDEEF0` | primary |
+| `text-2` | `#9DA2AA` | secondary, labels, timestamps |
+| `text-3` | `#6B7078` | disabled, placeholders, de-emphasized numbers |
+| `accent` | `#FFFFFF` | focus ring, links, selection, active nav, the command palette highlight |
 | `ok` | `#57C989` | healthy, running, resolved |
 | `warn` | `#E8B454` | warn severity, `starting`, load approaching limit |
 | `crit` | `#EF6B6B` | crit severity, exited non-zero, unhealthy, OOM |
 
 Status colors are reserved. They never decorate. If a thing is not a status, it is not green,
-amber or red. The accent is the only color that means "you can click this".
+amber or red. The accent is white, so those three are the only hues on the screen, and the
+accent is the only thing that means "you can click this": a focus ring, a 2px bar at the left
+edge of the active row, a white button, or the palette highlight at 15%.
+
+The accent carries no hue, so a link cannot be a colour. Links are underlined, 2px below the
+baseline. Colour was never allowed to be the only carrier anyway.
 
 ### Color, light
 
@@ -67,15 +73,15 @@ follows `prefers-color-scheme` by default.
 
 | Token | Hex |
 |---|---|
-| `canvas` | `#F7F8FA` |
+| `canvas` | `#FAFAFA` |
 | `surface` | `#FFFFFF` |
-| `surface-2` | `#F0F2F6` |
-| `border` | `#E1E5EC` |
-| `border-strong` | `#C3CAD6` |
-| `text` | `#1B2130` |
-| `text-2` | `#5B6478` |
-| `text-3` | `#8B93A6` |
-| `accent` | `#4F63D2` |
+| `surface-2` | `#F1F2F4` |
+| `border` | `#E3E4E8` |
+| `border-strong` | `#C6C8CE` |
+| `text` | `#191A1C` |
+| `text-2` | `#5B5E66` |
+| `text-3` | `#8A8E97` |
+| `accent` | `#18181B` |
 | `ok` | `#1E9E5A` |
 | `warn` | `#B87A12` |
 | `crit` | `#C93B3B` |
@@ -110,7 +116,7 @@ in a smaller eyebrow, unless the layout genuinely stacks.
 - Radii: 4px on controls and pills, 6px on panels. Nothing larger.
 - No drop shadows on surfaces. Layering comes from `surface` on `canvas` and a 1px `border`.
   The only shadowed elements are the command palette and popovers, which float above content:
-  `0 8px 24px rgba(0,0,0,0.35)` dark, `0 8px 24px rgba(27,33,48,0.12)` light.
+  `0 8px 24px rgba(0,0,0,0.35)` dark, `0 8px 24px rgba(25,26,28,0.12)` light.
 - Sidebar 220px. Inspector 380px. Both collapsible.
 
 ## 3. The signature element: dot graphs
@@ -548,8 +554,8 @@ For the developer, so the reasoning survives the handover.
   soft shadow on everything, is the look this spec is replacing.
 - No uppercase labels, no eyebrow labels above numbers, no `→` on links.
 - No gradients, no glow, no blur. A monitoring tool is an instrument, not a landing page.
-- No pure black and no acid accent. The base has a color and the accent is a periwinkle that
-  cannot be confused with a status.
+- No pure black, no tinted base and no coloured accent. The base is a neutral near-black and
+  the accent is white, which cannot be confused with a status because it is not a hue at all.
 - No chart library. The dot grammar on canvas is smaller, faster and consistent. A charting
   library would bring its own visual language and break the one-system feel.
 - No modals. Details go in the inspector, commands go in the palette, confirmations are not

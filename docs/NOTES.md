@@ -22,6 +22,15 @@ collapsed sidebar are `data-*` attributes on `<html>`. A script in `<head>` sets
 page follows the system again. The favicon has its own colour, because a favicon cannot
 read CSS variables.
 
+**The palette is achromatic.** design.md section 2 named a slate base with a blue lean and a
+periwinkle accent. The base now carries no hue and the accent is white in the dark theme and
+near black in the light one, so `ok`, `warn` and `crit` are the only hues on the screen. The
+doc holds the new tables. The tokens were measured again in both themes: `text` 16.5:1 dark and
+16.7:1 light, `text-2` 7.5:1 and 6.2:1, `text-3` 3.9:1 and 3.2:1 (its role in section 2, see
+M7), a `border` 1.30:1 and 1.27:1 against its surface (flag 50), and the accent button 19:1 and
+17:1. The favicon cannot read a variable, so it is a mid grey that holds up on a light and on a
+dark browser tab.
+
 **Fonts.** The Fontsource Latin subsets of IBM Plex Sans 400 and 500 and Plex Mono 400,
 served from `/static/fonts` with the OFL licence. Their digits are already equal width, so
 numbers do not move when they change.
@@ -318,7 +327,7 @@ outside the grid adds no scrollbar. `prefers-reduced-motion` removes both, and t
 `animation` or a `transition` outside the inspector, a new feed row and a toast. A stray hover
 transition is the tell that M7 is there to remove, and a test finds it sooner than an eye does.
 
-**Contrast, measured in both themes.** `text-3` is 2.9:1 on the light canvas and 3.9:1 on the
+**Contrast, measured in both themes.** `text-3` is 3.2:1 on the light canvas and 3.9:1 on the
 dark one, under the 4.5:1 of small text. design.md section 2 gives it to "disabled,
 placeholders, de-emphasized", and the same table gives labels to `text-2`. So the key hints, the
 filter icon, the segment counts, the core numbers, the palette group names and the copy control
@@ -510,6 +519,10 @@ for M1, M3 and M5 to read.
 53. **A rollback to `725c4ca` loses the history of its window.** redesign-plan.md M8 names that
     commit for a live data fault, and does not say what the history file does. See "Cleanup
     (M8)".
+54. **An achromatic accent cannot colour a link.** design.md section 2 gave a link the accent
+    colour. With a white accent a link and the text beside it are the same tone, so `.link`,
+    the Overview "view all" and "Older" carry an underline 2px below the baseline. The hover
+    underline that was there before said nothing to a keyboard or a touch. The doc says so now.
 
 ## Open points, in order of value
 

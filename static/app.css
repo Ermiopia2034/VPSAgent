@@ -111,7 +111,9 @@ kbd { font-family: inherit; font-size: var(--fs-small); line-height: var(--lh-sm
 .timeline li > * { overflow: hidden; text-overflow: ellipsis; }
 .timeline .empty { display: block; color: var(--text-2); white-space: normal; }
 .link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); text-align: left; }
-.link:hover { text-decoration: underline; }
+/* The accent is achromatic (design.md section 2), so a link carries an underline. Colour alone
+   no longer separates it from the text beside it, and colour is not the only carrier anyway. */
+.link, .overview a, .older a { text-decoration: underline; text-underline-offset: 2px; }
 .copy { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: var(--radius); color: var(--text-2); }
 .copy:hover { background: var(--surface-2); color: var(--text); }
 .copy .i-check, .copy[data-copied] .i-copy { display: none; }
@@ -276,6 +278,8 @@ canvas.mini { display: inline-block; width: 38px; height: calc(var(--row-h) - 2p
 .login input { height: var(--row-h); padding: 0 var(--s2); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); }
 .login input:focus { border-color: var(--border-strong); }
 .btn { height: var(--row-h); padding: 0 var(--s3); border-radius: var(--radius); background: var(--accent); color: var(--canvas); font-weight: 500; }
+/* The ring is inset and the button is the accent, so the ring takes the colour of the ground. */
+.btn:focus-visible { outline-color: var(--canvas); }
 .err { color: var(--crit); }
 
 /* Stale or reconnecting, design.md section 8: the last frame stays, and its values lose their ink. */

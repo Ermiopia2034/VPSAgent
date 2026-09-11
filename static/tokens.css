@@ -7,15 +7,15 @@
 
 :root {
   color-scheme: dark;
-  --canvas: #131720;
-  --surface: #1A1F2A;
-  --surface-2: #212837;
-  --border: #2A3242;
-  --border-strong: #3A4457;
-  --text: #E6EAF2;
-  --text-2: #9AA4B8;
-  --text-3: #6B7590;
-  --accent: #8DA2FB;
+  --canvas: #0E0F11;
+  --surface: #16181B;
+  --surface-2: #1F2226;
+  --border: #2A2E33;
+  --border-strong: #3B4048;
+  --text: #EDEEF0;
+  --text-2: #9DA2AA;
+  --text-3: #6B7078;
+  --accent: #FFFFFF;
   --ok: #57C989;
   --warn: #E8B454;
   --crit: #EF6B6B;
@@ -49,19 +49,19 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --canvas: #F7F8FA;
+  --canvas: #FAFAFA;
   --surface: #FFFFFF;
-  --surface-2: #F0F2F6;
-  --border: #E1E5EC;
-  --border-strong: #C3CAD6;
-  --text: #1B2130;
-  --text-2: #5B6478;
-  --text-3: #8B93A6;
-  --accent: #4F63D2;
+  --surface-2: #F1F2F4;
+  --border: #E3E4E8;
+  --border-strong: #C6C8CE;
+  --text: #191A1C;
+  --text-2: #5B5E66;
+  --text-3: #8A8E97;
+  --accent: #18181B;
   --ok: #1E9E5A;
   --warn: #B87A12;
   --crit: #C93B3B;
-  --shadow: 0 8px 24px rgba(27, 33, 48, 0.12);
+  --shadow: 0 8px 24px rgba(25, 26, 28, 0.12);
 }
 
 /* design.md section 14 */
