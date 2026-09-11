@@ -46,6 +46,7 @@
   <symbol id="i-density" viewBox="0 0 16 16"><path d="M2.5 3.5h11m-11 3h11m-11 3h11m-11 3h11"/></symbol>
   <symbol id="i-signout" viewBox="0 0 16 16"><path d="M6 2.5H3.5v11H6m4-8.5 3 3-3 3m3-3H6.5"/></symbol>
   <symbol id="i-close" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7"/></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M13 8H3.5m0 0 4-4m-4 4 4 4"/></symbol>
   <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 3.5v-1h-8v8h1"/></symbol>
   <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></symbol>
   {{/* Status glyphs, design.md section 5.2. The shape changes with the state, not only the colour. */}}
@@ -84,6 +85,12 @@
     <button id="live" type="button" class="live" data-action="pause" title="Pause (Space)"><span class="dot {{if .Live}}ok{{else}}warn ring{{end}}"></span><span>{{if .Live}}live{{else}}reconnecting{{end}}</span></button>
     {{template "host" .}}
     <span class="clock"><small>server time</small> <time data-wall="{{.Wall}}">{{.Now.Format "15:04"}}</time> {{.Now.Format "MST"}}</span>
+    {{/* On phone the sidebar is the tab bar, so the search and the toggles sit here (design.md section 11). */}}
+    <div class="phone">
+      <button type="button" class="icon-btn" data-action="palette" title="Search and commands" aria-label="Search and commands"><svg class="icon"><use href="#i-search"/></svg></button>
+      <button type="button" class="icon-btn" data-action="theme" title="Theme" aria-label="Theme"><svg class="icon"><use href="#i-theme"/></svg></button>
+      {{if .Locked}}<form method="post" action="/logout"><button class="icon-btn" title="Sign out" aria-label="Sign out"><svg class="icon"><use href="#i-signout"/></svg></button></form>{{end}}
+    </div>
   </header>
   {{/* data-view tells the socket what main shows. Without a snapshot, main polls until one arrives. */}}
   <main id="main" class="main" data-view="{{.URL}}"{{if .Wait}} hx-get="{{.URL}}" hx-trigger="every 3s" hx-select="#main" hx-swap="outerHTML"{{end}}>
@@ -132,7 +139,7 @@
 
 {{/* Live regions of the shell, see parts in live.go. */}}
 {{define "nav-alerts"}}<a id="nav-alerts" class="item" href="/alerts"{{if eq .View.Key "alerts"}} aria-current="page"{{end}}>
-  <span class="with-dot"><svg class="icon"><use href="#i-alerts"/></svg>{{if .Alerts}}<span class="dot {{if .Crit}}crit{{else}}warn{{end}}"></span>{{end}}</span><span class="label">{{if eq .Alerts 0}}No alerts{{else if eq .Alerts 1}}1 alert{{else}}{{.Alerts}} alerts{{end}}</span>
+  <span class="with-dot"><svg class="icon"><use href="#i-alerts"/></svg>{{if .Alerts}}{{$sev := "warn"}}{{if .Crit}}{{$sev = "crit"}}{{end}}<span class="dot {{$sev}}"></span><span class="badge {{$sev}}">{{.Alerts}}</span>{{end}}</span><span class="label">{{if eq .Alerts 0}}No alerts{{else if eq .Alerts 1}}1 alert{{else}}{{.Alerts}} alerts{{end}}</span>
 </a>{{end}}
 
 {{define "host"}}<span id="host" class="host">{{with .Host.Hostname}}<span class="mono">{{.}}</span><span class="dim">up {{uptime $.Host.Uptime}}</span>{{end}}</span>{{end}}

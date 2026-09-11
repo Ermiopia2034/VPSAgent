@@ -267,6 +267,44 @@ because reading back is their job.
 **The Active list** shows the firing rows, then a resolved row for 30 s with an `ok` dot
 (design.md section 5.5). A reminder shows the message of its fire, without `still: `.
 
+## Responsive (M6)
+
+**Three layouts, two media queries** (design.md section 11). From 1280px the page is as drawn.
+Under 1280px the sidebar is icons only, whatever `[` and `]` said, and the inspector floats over
+main. Under 768px the sidebar is the bottom tab bar. The sidebar width is a variable, `--side`,
+so a media query sets it without fighting the `data-sidebar` attribute of the collapse keys.
+
+**The scrim is a pseudo-element of the shell.** `.app:has(#inspector:not([hidden]))::after`
+covers the viewport under the inspector, so it needs no element and no class to toggle. A click
+on it reaches `.app`, and app.js closes the inspector. The phone sheet is full screen, so it
+draws no scrim, and its close control shows a back arrow in place of the cross.
+
+**A table row on phone is a grid, not a table row.** The table, its body, its rows and its cells
+become blocks, and each row is a two line grid: the glyph and the name, then the two numbers with
+the sparkline at the right edge. A cell finds its place by its `c-key` class, so Containers and
+Processes share the rules and the feed overrides six of them. A column that does not fit is
+`display: none`: image and threads under 1280px, then state, health, up, user and command.
+
+**The header holds the sidebar foot on phone.** Search, theme and sign out are icon buttons in
+the header, because the tab bar has the five tabs of design.md section 11 and no room. The clock
+and the uptime leave, as that section asks.
+
+**The long press.** Phone has no Space key, so a long press on the live dot pauses. A tap does
+not, on a coarse pointer, or a thumb on the header while reading would stop the page. The hint
+says it once on the Containers list, and `localStorage` remembers the dismissal.
+
+**A cancelled pointer must not cancel the long press.** A browser sends `pointercancel` when it
+takes the gesture for its own long press, at about the time the press is due. The phone check of
+M6 showed the effect: the first press paused and the second did nothing, because the cancel
+cleared its timer. Only `pointerup` stops the press now, the press is 400 ms, and the dot selects
+no text and opens no context menu. The header does not scroll, so a cancel on the dot has no
+other cause. The palette keeps "Pause or resume" as the path that needs no gesture.
+
+**Dots are snapped to device pixels.** A phone often has a fractional device pixel ratio, 2.625
+on many, and a 2px dot on a 4px pitch then falls between device pixels and blurs. graphs.js
+rounds each dot edge to a whole device pixel, so the grid is crisp at any ratio. The pitch can
+differ by one device pixel between two columns, which is invisible at that size.
+
 ## Flags raised, and what was done
 
 Items 1 to 8 were done in the dashboard before the redesign. M0 removed its templates, the
@@ -400,6 +438,15 @@ for M1, M3 and M5 to read.
     (design.md section 10), with `prefers-reduced-motion`. The inspector slide stays in M7
     (flag 40). Only a row that the page did not show before fades. A row that changes, for
     example when its container comes into the snapshot, comes again without a fade.
+46. **The subject cell of a feed row had no class.** The phone layout places a cell by its
+    `c-key` class, so that cell is `c-subject` now, the name its colgroup already used. The
+    column widths moved to `col.c-*`, or a block cell would carry a table width.
+47. **Density is not on phone.** design.md section 11 gives the tab bar four tabs and an alerts
+    tab, so the sidebar toggles move into the header, and only theme and sign out fit beside
+    search. A phone row is already as dense as a thumb allows.
+48. **A canvas with no size is not drawn.** The phone sheet can hold canvases while it is hidden.
+    The device pixel scale is the backing store width over the css width, so a zero width would
+    divide by zero; `redraw` now leaves such a canvas alone instead of resizing it to nothing.
 
 ## Open points, in order of value
 

@@ -136,6 +136,30 @@ func TestDevGraphs(t *testing.T) {
 	}
 }
 
+// redesign-plan.md M6: the phone layout needs markup where CSS cannot do it alone. The count
+// badge of the alerts tab, the header controls that replace the sidebar foot, and the pause hint,
+// which belongs to the Containers list only.
+func TestResponsive(t *testing.T) {
+	h := testServer(t, "")
+	get := func(path string) string {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", path, w.Code)
+		}
+		return w.Body.String()
+	}
+	body := get("/containers")
+	for _, want := range []string{`<span class="badge crit">2</span>`, `<div class="phone">`, `id="hint"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("containers: no %s", want)
+		}
+	}
+	if strings.Contains(get("/processes"), `id="hint"`) {
+		t.Error("the pause hint is on Processes too")
+	}
+}
+
 // design.md section 2: tokens.css is the only file that names a colour or a font size.
 func TestTokensOnly(t *testing.T) {
 	hard := regexp.MustCompile(`#|rgba?\(|hsla?\(|(font-size|line-height):\s*[^v\s]`)

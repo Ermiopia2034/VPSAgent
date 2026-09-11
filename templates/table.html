@@ -14,6 +14,9 @@
     </div>{{end}}
   </form>
 </div>
+{{/* Phone has no Space key, so the long press needs saying once (design.md section 11). app.js
+     shows it on a coarse pointer, and once only. */}}
+{{if eq .View.Key "containers"}}<p id="hint" class="hint" hidden>Press and hold the live dot to pause.<button type="button" class="link" data-action="hint">Got it</button></p>{{end}}
 {{template "table" .}}
 {{end}}
 

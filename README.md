@@ -32,6 +32,11 @@ The URL is the state: a reload or a shared link shows the same screen, with the 
 (`?sel=container:<id>`, `process:<pid>` or `alert:<key>`). Press `?` for the keyboard
 shortcuts, and `Ctrl K` (`⌘K` on macOS) for search and commands.
 
+**Three layouts** (design.md section 11). The full layout from 1280px, an icon sidebar with the
+inspector over the view under that, and one column with bottom tabs under 768px. The phone screen
+answers "is anything wrong" at 2am, so it is not a narrowed desktop: a row is two lines, the
+inspector is a full screen sheet, and a long press on the live dot pauses.
+
 **Live data.** Each page keeps one websocket to this server. The server keeps what that page
 shows and sends only the regions that changed, down to one table row. See
 [docs/NOTES.md](docs/NOTES.md), "Live data".

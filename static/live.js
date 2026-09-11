@@ -145,9 +145,28 @@ function togglePause() {
   render()
 }
 
+// Phone has no Space key, so a long press on the live dot pauses (design.md section 11). A tap
+// must not: a thumb that lands on the header while reading would stop the page. Only pointerup
+// cancels the press. A browser sends pointercancel when it takes the gesture for its own long
+// press, at about the time the press is due, and that cancelled every second press. The header
+// does not scroll, so there is no other reason for a cancel on the dot.
+let hold, coarse = false
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest("#live") || !matchMedia("(pointer: coarse)").matches) return
+  coarse = true
+  hold = setTimeout(togglePause, 400)
+})
+document.addEventListener("pointerup", () => clearTimeout(hold))
+document.addEventListener("contextmenu", (e) => {
+  if (e.target.closest("#live")) e.preventDefault() // the long press is the control, not a menu
+})
+
 document.addEventListener("click", (e) => {
   const action = e.target.closest("[data-action]")?.dataset.action
-  if (action === "pause") togglePause()
+  if (action === "pause") {
+    if (!coarse) togglePause()
+    coarse = false
+  }
   // The reconnect command of the palette. An open socket asks the server to dial the agent now. A
   // closed one reloads: the extension already waits to reconnect, and a second reconnect beside
   // its timer would close each new socket in turn.

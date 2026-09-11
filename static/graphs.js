@@ -7,6 +7,13 @@
 const PITCH = 4
 const DOT = 2
 
+// A phone has a fractional device pixel ratio, 2.625 on many, so a 2px dot on a 4px pitch would
+// land between device pixels and blur. K is the device pixels of one css pixel on the canvas
+// being drawn, and box gives a rect whose edges are whole device pixels, in css pixels.
+let K = 1
+const q = (v) => Math.round(v * K) / K
+const box = (x, y, w, h) => [q(x), q(y), q(x + w) - q(x), q(y + h) - q(y)]
+
 // Ring keeps the last values of one series. null is a frame that did not arrive. It draws
 // as an empty column, because a gap is data (design.md section 8).
 export class Ring {
@@ -56,10 +63,12 @@ function redraw(canvases) {
     }
     const dpr = devicePixelRatio, w = canvas.clientWidth, h = canvas.clientHeight
     const W = Math.round(w * dpr), H = Math.round(h * dpr), ctx = canvas.getContext("2d")
+    if (!W || !H) continue // a canvas in a hidden view has no size to draw on
     if (canvas.width !== W || canvas.height !== H) Object.assign(canvas, { width: W, height: H })
     ctx.resetTransform()
     ctx.clearRect(0, 0, W, H)
-    ctx.scale(dpr, dpr)
+    K = W / w // the exact scale of the backing store, so a snapped edge is a device pixel edge
+    ctx.scale(K, K)
     draw(ctx, w, h, tokens)
   }
 }
@@ -87,8 +96,8 @@ function spark(ctx, w, t, lanes, rows, max, threshold = Infinity) {
       const v = ring.last(k), x = w - DOT - k * PITCH
       if (v == null) continue
       const row = Math.min(rows - 1, Math.floor((Math.max(0, v) / (scale || 1)) * rows))
-      for (let r = 0; r < row; r++) fill.rect(x, y0 + dir * r * PITCH, DOT, DOT)
-      ;(v >= threshold ? hot : dots).rect(x, y0 + dir * row * PITCH, DOT, DOT)
+      for (let r = 0; r < row; r++) fill.rect(...box(x, y0 + dir * r * PITCH, DOT, DOT))
+      ;(v >= threshold ? hot : dots).rect(...box(x, y0 + dir * row * PITCH, DOT, DOT))
     }
   }
   ctx.fillStyle = t.text2
@@ -119,7 +128,7 @@ export const meter = (ring) => (ctx, w, h, t) => {
   const rows = rowsIn(h), lit = Math.round(((ring.last() ?? 0) / 100) * rows)
   for (let r = 0; r < rows; r++) {
     ctx.fillStyle = r >= lit ? t.border : r === rows - 1 ? t.crit : t.text2
-    ctx.fillRect(0, h - DOT - r * PITCH, DOT, DOT)
+    ctx.fillRect(...box(0, h - DOT - r * PITCH, DOT, DOT))
   }
 }
 
@@ -133,12 +142,12 @@ export const bar = (ring, { tick } = {}) => (ctx, w, h, t) => {
   ;(ring.last() ?? []).forEach((pct, i) => {
     const end = Math.min(w, Math.round((w * (sum += Math.max(0, pct))) / 100))
     ctx.globalAlpha = [1, 0.45, 0.25][i]
-    ctx.fillRect(x, 0, end - x, h)
+    ctx.fillRect(...box(x, 0, end - x, h))
     x = end
   })
   ctx.globalAlpha = 1
   if (tick != null) {
     ctx.fillStyle = t.crit
-    ctx.fillRect(Math.round((w * tick) / 100), 0, 1, h)
+    ctx.fillRect(...box(Math.round((w * tick) / 100), 0, 1, h))
   }
 }

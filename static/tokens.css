@@ -40,6 +40,7 @@
   --row-h: 32px;
   --stat-h: 88px;
   --header-h: 40px;
+  --tabs-h: 56px; /* the phone tab bar, design.md section 11 */
   --sidebar-w: 220px;
   --sidebar-w-min: 48px;
   --inspector-w: 380px;

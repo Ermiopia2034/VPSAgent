@@ -35,13 +35,17 @@ kbd { font-family: inherit; font-size: var(--fs-small); line-height: var(--lh-sm
 .dot.warn { color: var(--warn); }
 .dot.crit { color: var(--crit); }
 
+/* --side is the width of the sidebar: the token, the collapsed token, or the icon width that
+   the two narrow layouts force (design.md section 11). */
+:root { --side: var(--sidebar-w); }
+:root[data-sidebar="collapsed"] { --side: var(--sidebar-w-min); }
 .app {
   display: grid;
-  grid-template: "side head insp" var(--header-h) "side main insp" minmax(0, 1fr) / var(--sidebar-w) minmax(0, 1fr) auto;
+  grid-template: "side head insp" var(--header-h) "side main insp" minmax(0, 1fr) / var(--side) minmax(0, 1fr) auto;
   height: 100dvh;
 }
-:root[data-sidebar="collapsed"] .app { grid-template-columns: var(--sidebar-w-min) minmax(0, 1fr) auto; }
 :root[data-sidebar="collapsed"] .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.phone { display: none; } /* the header controls that replace the sidebar foot on phone */
 
 .sidebar { grid-area: side; display: flex; flex-direction: column; overflow: hidden auto; background: var(--surface); border-right: 1px solid var(--border); }
 .wordmark { display: flex; flex: none; align-items: center; height: var(--header-h); padding: 0 var(--s4); font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 500; white-space: nowrap; }
@@ -55,6 +59,11 @@ kbd { font-family: inherit; font-size: var(--fs-small); line-height: var(--lh-sm
 .foot .item { padding-right: var(--s2); } /* "Search and commands" and its key hint fit in 220px */
 .with-dot { position: relative; display: flex; }
 .with-dot .dot { position: absolute; top: -2px; right: -2px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--surface); }
+/* The count badge of the alerts tab, design.md section 11. The dot carries the severity on a
+   sidebar row; a tab has room for the number. */
+.badge { position: absolute; top: -6px; right: -10px; display: none; place-items: center; min-width: 16px; height: 16px; padding: 0 var(--s1); border-radius: var(--radius); color: var(--canvas); font-size: var(--fs-small); line-height: var(--lh-small); }
+.badge.warn { background: var(--warn); }
+.badge.crit { background: var(--crit); }
 .foot { margin-top: auto; padding: var(--s2) 0; }
 .toggles { display: flex; gap: var(--s1); padding: var(--s1) var(--s2); }
 :root[data-sidebar="collapsed"] .toggles { flex-direction: column; }
@@ -63,6 +72,8 @@ kbd { font-family: inherit; font-size: var(--fs-small); line-height: var(--lh-sm
 
 .header { grid-area: head; display: flex; align-items: center; gap: var(--s4); min-width: 0; padding: 0 var(--s6); border-bottom: 1px solid var(--border); white-space: nowrap; }
 .live, .host { display: flex; align-items: center; gap: var(--s2); }
+/* The long press on the dot is a control, so it selects no text and waits for no double tap. */
+.live { user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .host { gap: var(--s4); min-width: 0; }
 .clock { margin-left: auto; }
 
@@ -73,6 +84,7 @@ kbd { font-family: inherit; font-size: var(--fs-small); line-height: var(--lh-sm
 /* Inspector, design.md section 6 */
 .inspector { grid-area: insp; display: flex; flex-direction: column; gap: var(--s4); width: var(--inspector-w); overflow: auto; padding: var(--s4); background: var(--surface); border-left: 1px solid var(--border); }
 .insp-head { display: flex; align-items: flex-start; gap: var(--s2); }
+.insp-head .i-back { display: none; } /* the phone sheet shows it in place of the close icon */
 .insp-head > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .insp-head .note { font-size: var(--fs-small); line-height: var(--lh-small); }
 .insp-head .note:empty { display: none; }
@@ -132,6 +144,10 @@ kbd { font-family: inherit; font-size: var(--fs-small); line-height: var(--lh-sm
 .seg label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .seg .n { color: var(--text-3); }
+
+/* The one-time phone hint of design.md section 11. app.js shows it on a coarse pointer only. */
+.hint { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s3); padding: var(--s2) var(--s3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); color: var(--text-2); }
+.hint button { margin-left: auto; }
 
 .grid { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .grid th, .grid td { height: var(--row-h); padding: 0 var(--s2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 400; }
@@ -199,10 +215,12 @@ td.c-image, td.c-command, .c-state, .c-health, .c-up, .c-pid, .c-user, .c-thread
 .alerts .empty { display: block; padding: 0; color: var(--text-2); }
 
 /* Activity and Alerts, design.md sections 5.4 and 5.5. A day header is a row that sticks. */
-.feed .c-time { width: 80px; }
-.feed .c-kind { width: 160px; }
-.feed .c-subject { width: 240px; } /* the detail follows the name, and an alert message spans both */
-.feed .c-sev { width: 56px; text-align: right; }
+/* The widths are on the colgroup, so the phone layout can place the same cells as blocks. */
+.feed col.c-time { width: 80px; }
+.feed col.c-kind { width: 160px; }
+.feed col.c-subject { width: 240px; } /* the detail follows the name, and an alert message spans both */
+.feed col.c-sev { width: 56px; }
+.feed .c-sev { text-align: right; }
 .feed td.c-time, .feed td.c-detail, .feed td.c-sev { color: var(--text-2); }
 .feed tr.day th { position: sticky; top: 0; z-index: 1; background: var(--canvas); font-weight: 500; }
 .feed tr.warn :is(.c-kind, .c-detail) { color: var(--warn); }
@@ -253,3 +271,85 @@ canvas.mini { display: inline-block; width: 38px; height: calc(var(--row-h) - 2p
 
 /* Stale or reconnecting, design.md section 8: the last frame stays, and its values lose their ink. */
 :root[data-ink="off"] :is(.num, .stat-head, .rates, .strip small, .dim, .n, .grid td, .glyph, .grid .dot, .alerts .dot, .facts dd, .timeline li, .timeline .dot) { color: var(--text-3); }
+
+/* Responsive, design.md section 11. Three layouts: as drawn from 1280px, an icon sidebar with
+   the inspector over main from 768px, and the phone below that. */
+
+/* 768 to 1279: the sidebar is icons only whatever [ and ] said, and the tables drop the two
+   widest columns that are not the subject of the view. */
+@media (max-width: 1279px) {
+  :root, :root[data-sidebar] { --side: var(--sidebar-w-min); }
+  .sidebar .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .toggles { flex-direction: column; }
+  .grid :is(.c-image, .c-threads) { display: none; }
+  /* The inspector floats over main. The scrim takes the click that closes it, see app.js. */
+  .inspector { position: fixed; z-index: 5; inset: 0 0 0 auto; width: var(--inspector-w); max-width: 100%; box-shadow: var(--shadow); }
+  .app:has(.inspector:not([hidden]))::after { content: ""; position: fixed; z-index: 4; inset: 0; background: color-mix(in srgb, var(--canvas) 50%, transparent); }
+}
+
+/* Under 768: the phone. It is the screen that answers "is anything wrong" at 2am, not a narrow
+   desktop, so the nav is a bottom tab bar and a table row is two lines. */
+@media (max-width: 767px) {
+  .app { grid-template: "head" var(--header-h) "main" minmax(0, 1fr) "side" var(--tabs-h) / minmax(0, 1fr); }
+  .main { padding: var(--s4); }
+  /* The header keeps the live dot and the hostname. The sidebar foot moves into it. */
+  .header { gap: var(--s3); padding: 0 var(--s4); }
+  .wordmark, .foot, .clock, .host .dim { display: none; }
+  .host .mono { overflow: hidden; text-overflow: ellipsis; }
+  .phone { display: flex; gap: var(--s1); margin-left: auto; }
+  /* Five icon tabs, the current one underlined at the top, the alerts count as a badge. */
+  .sidebar { flex-direction: row; overflow: visible; border-right: 0; border-top: 1px solid var(--border); }
+  .nav { flex: 1; flex-direction: row; padding: 0; }
+  .nav .item:last-child { margin-top: 0; }
+  .item { justify-content: center; height: 100%; padding: 0; }
+  .item[aria-current="page"]::before { inset: 0 0 auto; width: auto; height: 2px; }
+  .with-dot .dot { display: none; }
+  .badge { display: grid; }
+  /* The inspector is a full screen sheet with a back control, so it needs no scrim. */
+  .inspector { inset: 0; width: auto; }
+  .insp-head button { order: -1; }
+  .insp-head .i-close { display: none; }
+  .insp-head .i-back { display: block; }
+  .insp-graph canvas { width: 100%; }
+  .app:has(.inspector:not([hidden]))::after { display: none; }
+  .toasts { bottom: calc(var(--tabs-h) + var(--s4)); }
+  .query { width: 100%; }
+  .filter { flex: 1; }
+  .filter input { width: 100%; min-width: 0; }
+  /* The four numbers two by two, then cores, network and swap in a strip that scrolls sideways. */
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+  .stat { min-height: 0; }
+  .strip { display: flex; gap: var(--s4); margin-top: var(--s4); overflow-x: auto; }
+  .strip section { flex: none; min-width: 140px; }
+  .strip .grow { min-width: 240px; }
+  .alerts li { grid-template: "dot rule when" auto "msg msg msg" auto / 8px minmax(0, 1fr) auto; height: auto; padding: var(--s1) var(--s3); }
+  .alerts .dot { grid-area: dot; }
+  .alerts .rule { grid-area: rule; }
+  .alerts .msg { grid-area: msg; }
+  .alerts li > .dim { grid-area: when; }
+  /* A row is two lines: the glyph and the name, then the two numbers with the sparkline at the
+     right edge. A cell takes its place from its c-key class, and the rest is cut. */
+  .grid, .grid tbody, .grid tr, .grid td { display: block; }
+  .grid thead, .grid td:empty, .grid .c-act,
+  .grid :is(.c-state, .c-health, .c-up, .c-user, .c-command) { display: none; }
+  .grid tbody tr { display: grid; grid-template: "glyph name pid" auto "glyph memory cpu" auto / 20px minmax(0, 1fr) auto; align-items: center; gap: 0 var(--s2); padding: var(--s1) 0; border-bottom: 1px solid var(--border); }
+  .grid tbody td { width: auto; height: auto; padding: 0; }
+  .grid tbody tr[aria-current] { box-shadow: inset 2px 0 var(--accent); }
+  .grid tbody tr[aria-current] td:first-child { box-shadow: none; }
+  .grid tbody .c-glyph { grid-area: glyph; }
+  .grid tbody .c-name { grid-area: name; }
+  .grid tbody .c-pid { grid-area: pid; }
+  .grid tbody .c-memory { grid-area: memory; text-align: left; }
+  .grid tbody .c-cpu { grid-area: cpu; }
+  .grid tbody .empty { grid-column: 1 / -1; }
+  canvas.mini { height: 20px; } /* five rows of dots, and a line of the row stays 20px */
+  /* The feed keeps its own two lines: the time and the kind, then the subject and the detail. */
+  .feed tbody tr { grid-template: "time dot kind sev" auto "subject subject subject detail" auto / auto auto minmax(0, 1fr) auto; }
+  .feed tbody tr.day { display: block; }
+  .feed tbody .c-time { grid-area: time; }
+  .feed tbody .c-glyph { grid-area: dot; }
+  .feed tbody .c-kind { grid-area: kind; }
+  .feed tbody .c-subject { grid-area: subject; }
+  .feed tbody .c-detail { grid-area: detail; }
+  .feed tbody .c-sev { grid-area: sev; }
+}

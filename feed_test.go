@@ -102,8 +102,8 @@ func TestActivity(t *testing.T) {
 	get := getter(t, st)
 	body := get("/activity")
 	for _, want := range []string{`class="day"><th colspan="6">`, `<tr id="activity-1" data-sel="container:8c5a0f3e7d12" class="crit">`,
-		`<td class="c-kind">die</td><td title="vpsagent-test">vpsagent-test</td><td class="c-detail">exitCode 3</td>`,
-		`<tr id="activity-2" data-sel="alert:container_crash:test">`, `<td class="mono" title="rolw5vj4pq2v65f3te66kxkj">rolw5vj4pq2v65f3te66kxkj</td>`} {
+		`<td class="c-kind">die</td><td class="c-subject" title="vpsagent-test">vpsagent-test</td><td class="c-detail">exitCode 3</td>`,
+		`<tr id="activity-2" data-sel="alert:container_crash:test">`, `<td class="c-subject mono" title="rolw5vj4pq2v65f3te66kxkj">rolw5vj4pq2v65f3te66kxkj</td>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("activity: no %s", want)
 		}

@@ -75,6 +75,7 @@ document.addEventListener("htmx:load", ({ target: el }) => {
     r?.setAttribute("aria-current", "true")
   }
   if (!el.matches?.("body, .app, #main")) return
+  showHint(false)
   // A new page or view scrolls to the selected row, and forgets a selection that it does not show.
   if (r) r.scrollIntoView({ block: "nearest" })
   else selected = null
@@ -91,6 +92,17 @@ function escape() {
     filter.value = ""
     filter.form.requestSubmit()
   } else select(null)
+}
+
+// The phone hint of design.md section 11: the long press that pauses is not discoverable, so the
+// Containers list says it once, on a touch screen only.
+function showHint(hide) {
+  const el = $("hint")
+  if (!el || !matchMedia("(pointer: coarse)").matches) return
+  if (hide) try { localStorage.setItem("hint", "seen") } catch {}
+  let seen = hide
+  try { seen = seen || !!localStorage.getItem("hint") } catch {}
+  el.hidden = seen
 }
 
 // copy writes text to the clipboard, and the control that asked shows a check for a moment.
@@ -129,6 +141,8 @@ document.addEventListener("click", (e) => {
   const t = e.target, action = t.closest("[data-action]")?.dataset.action
   if (t.closest(".toast")) dismiss(t.closest(".toast")) // then a link in it runs below
   if (t.localName === "dialog") return t.close() // a click on the backdrop
+  if (t.classList?.contains("app")) return closed() || inspect("", false) // the scrim under 1280px
+  if (action === "hint") return showHint(true)
   if (t.closest("[role=option]")) $("palette").close() // then the option runs below, like any control
   if (action === "theme") toggleTheme()
   if (action === "density") save("density", root.density === "compact" ? "default" : "compact")

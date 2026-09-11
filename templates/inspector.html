@@ -9,7 +9,8 @@
     {{if and .Sub (ne .Sub .Title)}}<p class="mono dim">{{.Sub}}</p>{{end}}
     {{template "insp-note" .}}
   </div>
-  <button type="button" class="icon-btn" data-action="close" title="Close (Esc)" aria-label="Close"><svg class="icon"><use href="#i-close"/></svg></button>
+  {{/* The phone sheet shows the back arrow in its place, design.md section 11. */}}
+  <button type="button" class="icon-btn" data-action="close" title="Close (Esc)" aria-label="Close"><svg class="icon i-close"><use href="#i-close"/></svg><svg class="icon i-back"><use href="#i-back"/></svg></button>
 </div>
 {{template "insp-facts" .}}
 {{range .Graphs}}<figure class="insp-graph"><figcaption>{{.Label}}</figcaption><canvas class="spark" data-graph="sparkline" data-series="{{.Series}}" data-max="{{n0 .Max}}"></canvas></figure>{{end}}

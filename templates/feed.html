@@ -56,7 +56,7 @@
 {{define "feed-body"}}<tbody id="rows-{{.ID}}">{{range .Rows}}{{template "feed-row" .}}{{else}}<tr><td class="empty" colspan="6">{{.Empty}}</td></tr>{{end}}</tbody>{{end}}
 
 {{define "feed-row"}}{{if .Day}}<tr id="{{.ID}}" class="day"><th colspan="6">{{.Day}}</th></tr>
-{{- else}}<tr id="{{.ID}}"{{with .Sel}} data-sel="{{.}}"{{end}}{{with .Class}} class="{{.}}"{{end}}><td class="c-time">{{.Time}}</td><td class="c-glyph">{{with .Dot}}<span class="dot {{.}}"></span>{{end}}</td><td class="c-kind">{{.Kind}}</td><td{{if .Sev}} colspan="2"{{end}}{{if .Mono}} class="mono"{{end}} title="{{.Title}}">{{.Subject}}</td>{{if not .Sev}}<td class="c-detail">{{.Detail}}</td>{{end}}<td class="c-sev">{{.Sev}}</td></tr>{{end}}{{end}}
+{{- else}}<tr id="{{.ID}}"{{with .Sel}} data-sel="{{.}}"{{end}}{{with .Class}} class="{{.}}"{{end}}><td class="c-time">{{.Time}}</td><td class="c-glyph">{{with .Dot}}<span class="dot {{.}}"></span>{{end}}</td><td class="c-kind">{{.Kind}}</td><td class="c-subject{{if .Mono}} mono{{end}}"{{if .Sev}} colspan="2"{{end}} title="{{.Title}}">{{.Subject}}</td>{{if not .Sev}}<td class="c-detail">{{.Detail}}</td>{{end}}<td class="c-sev">{{.Sev}}</td></tr>{{end}}{{end}}
 
 {{define "older"}}<p id="older" class="older">{{with .Older}}<a href="{{.}}" hx-boost="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-select-oob="#nav,#inspector">Older</a>{{end}}</p>{{end}}
 
