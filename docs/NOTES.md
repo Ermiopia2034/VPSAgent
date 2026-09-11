@@ -46,11 +46,46 @@ headers carry that note as a tooltip.
 `available / total`, not from `used_pct`, because Linux cache counts as used but is
 reclaimable.
 
-**Container memory bars.** A bar shows only when `mem_limit < host.mem.total`. An
-unlimited container reports the host RAM as its limit, and a bar for that is misleading.
+**Container memory limit.** A row shows `used / limit` only when `mem_limit <
+host.mem.total`. An unlimited container reports the host RAM as its limit.
 
 **Container names.** A Coolify name such as `core-krvfkyt042xgfnky6r5gyh32-193007933683`
-shows as `core`. The full name is in the `title` attribute.
+shows as `core` (design.md section 5.2). A bare 24 character hash stays, in mono. Two names
+that strip to the same name both show in full. The full name is in the `title` attribute.
+design.md does not cover a Coolify application container, `<id>-<12 digits>`, such as the
+dashboard itself. It shows as the id, in mono, the same as a bare hash.
+
+**One table grammar** (M1). `table.go` turns containers and processes into the same rows
+of cells. `templates/table.html` renders both, and CSS styles a column by its key
+(`c-name`, `c-cpu`). A new column is a new cell, not a new template.
+
+**The filter form is outside the swapped table.** A late response must not replace text that
+is still being typed. The form replaces the URL (`hx-replace-url`), so typing does not fill
+the history. The sort buttons submit the same form, so the URL carries filter, state and
+sort together.
+
+**The sort is saved in a cookie, not in `localStorage`.** design.md section 5.2 asks for
+local storage, but the server sorts the table and cannot read local storage. A URL with
+`sort` sets the cookie. A URL without `sort` uses it. The effect is the same, and the first
+paint already has the correct order.
+
+**State counts ignore the filter text.** "stopped" is every state that is not `running`, so
+the counts add up to "all".
+
+**j and k move the selection in the browser.** design.md section 14 suggests htmx triggers,
+but a round trip for each key press lags. The URL gets the selection with the inspector in M4.
+
+**The up column and the exit code come from `status`.** apidoc.md section 3.1 says do not
+parse `status`, but the agent sends no other source for them. A format that does not match
+leaves the cell empty.
+
+**The fixture is synthetic.** `testdata/snapshot.json` follows apidoc.md section 3.1 and uses
+the container names in design.md. It has one container for each status glyph, a bare hash,
+an application container and a name collision. A real capture has every command line of the server, so do not commit
+one. Run `FIXTURE=<file> go run .` to see a capture locally.
+
+**Row parts that come later.** The cpu sparkline in container rows comes with M3 (M2 builds
+the graphs, M3 feeds them). The copy-id action on hover comes with the `c` key in M4.
 
 **Nothing is hardcoded to 2 s.** The frame interval is measured from the timestamps of the
 last frames, and "stale" is three intervals, minimum 10 seconds. The doc says the agent
@@ -105,6 +140,8 @@ for M1, M3 and M5 to read.
     systems see `Ctrl K`.
 13. **Doc names.** design.md and redesign-plan.md refer to `API.md` and `DESIGN.md`. The
     files are `apidoc.md` and `design.md`.
+14. **Byte format.** design.md section 12 shows "429 MiB" and "5.7 GiB". Sizes below GiB have
+    no decimal. Sizes from GiB up have one, and a `.0` is removed ("2 GiB").
 
 ## Open points, in order of value
 

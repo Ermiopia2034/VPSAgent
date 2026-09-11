@@ -1,0 +1,287 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Table is the one table grammar of design.md section 5.2. A view turns its data into rows
+// of cells, so the template and the sort do not know containers from processes.
+type Table struct {
+	Cols  []Col
+	Rows  []Row
+	Sort  string // key of the sorted column
+	Desc  bool
+	Empty string // the sentence in place of rows
+}
+
+type Col struct {
+	Key string // also the label, and the c-key class that sets width and alignment
+	Num bool   // sorts on Cell.Num, and the first click sorts descending
+}
+
+type Row struct {
+	Key   string // container id or pid
+	Glyph string // status glyph, empty for none
+	Cells []Cell
+}
+
+type Cell struct {
+	Text, Title, Class string
+	Num                float64
+}
+
+// order sorts the rows on a value such as "-cpu" (descending) or "name". A value that names
+// no column falls back to def. It returns the value it applied.
+func (t *Table) order(v, def string) string {
+	key := strings.TrimPrefix(v, "-")
+	i := slices.IndexFunc(t.Cols, func(c Col) bool { return c.Key == key })
+	if i < 0 {
+		return t.order(def, def)
+	}
+	t.Sort, t.Desc = key, key != v
+	slices.SortStableFunc(t.Rows, func(a, b Row) int {
+		x, y := a.Cells[i], b.Cells[i]
+		c := cmp.Compare(x.Num, y.Num)
+		if !t.Cols[i].Num {
+			c = strings.Compare(strings.ToLower(x.Text), strings.ToLower(y.Text))
+		}
+		if t.Desc {
+			return -c
+		}
+		return c
+	})
+	return v
+}
+
+// Next is the sort value that a click on the header of c asks for.
+func (t Table) Next(c Col) string {
+	desc := c.Num
+	if c.Key == t.Sort {
+		desc = !t.Desc
+	}
+	if desc {
+		return "-" + c.Key
+	}
+	return c.Key
+}
+
+// listVM is a view built on the table grammar: Containers and Processes.
+type listVM struct {
+	Table
+	Q, State string
+	Segs     []seg  // the state control, containers only
+	Note     string // one line under the title
+}
+
+type seg struct {
+	Key string
+	N   int
+}
+
+// list builds a table view from the URL, which carries the filter, the state and the sort
+// (design.md section 14). A sort in the URL is saved in a cookie, and a URL without one
+// uses the cookie, so the choice survives a reload.
+func list(w http.ResponseWriter, r *http.Request, v view, snap *Snapshot) *listVM {
+	qs := r.URL.Query()
+	l := &listVM{Q: strings.TrimSpace(qs.Get("q"))}
+	if snap == nil {
+		snap = &Snapshot{}
+	}
+	def := "-cpu"
+	if v.Key == "processes" {
+		l.Table, def = processTable(snap, l.Q), "-memory"
+		if n := len(snap.Procs); n > 0 {
+			l.Note = fmt.Sprintf("Top %d by CPU from the agent, shown by memory. Sort by cpu to see the live view.", n)
+		}
+	} else {
+		l.Table, l.Segs, l.State = containerTable(snap, l.Q, qs.Get("state"))
+	}
+	if snap.TS == 0 {
+		l.Empty = "No snapshot from the agent yet."
+	}
+	sort := qs.Get("sort")
+	if c, err := r.Cookie("sort-" + v.Key); sort == "" && err == nil {
+		sort = c.Value
+	}
+	sort = l.order(sort, def)
+	if qs.Has("sort") {
+		http.SetCookie(w, &http.Cookie{Name: "sort-" + v.Key, Value: sort, Path: "/", MaxAge: 365 * 86400,
+			HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	}
+	return l
+}
+
+// match reports whether a field contains q, ignoring case.
+func match(q string, fields ...string) bool {
+	q = strings.ToLower(q)
+	return slices.ContainsFunc(fields, func(f string) bool { return strings.Contains(strings.ToLower(f), q) })
+}
+
+// -- containers, design.md section 5.2 --------------------------------------------
+
+var stateFilters = []struct {
+	Key string
+	In  func(Container) bool
+}{
+	{"all", func(Container) bool { return true }},
+	{"running", func(c Container) bool { return c.State == "running" }},
+	{"stopped", func(c Container) bool { return c.State != "running" }},
+	{"unhealthy", func(c Container) bool { return c.Health == "unhealthy" }},
+}
+
+// containerTable returns the rows that match q and state, the counts for the state control,
+// which ignore q, and the state it applied.
+func containerTable(snap *Snapshot, q, state string) (Table, []seg, string) {
+	t := Table{Empty: "No containers match this filter.", Cols: []Col{{"name", false}, {"image", false},
+		{"state", false}, {"health", false}, {"cpu", true}, {"memory", true}, {"up", true}}}
+	if len(snap.Containers) == 0 {
+		t.Empty = "No containers reported. The agent may not have access to the Docker socket."
+	}
+	in, segs := stateFilters[0], make([]seg, len(stateFilters))
+	for i, f := range stateFilters {
+		segs[i].Key = f.Key
+		for _, c := range snap.Containers {
+			if f.In(c) {
+				segs[i].N++
+			}
+		}
+		if f.Key == state {
+			in = f
+		}
+	}
+	names := displayNames(snap.Containers)
+	cs := slices.Clone(snap.Containers)
+	slices.SortFunc(cs, func(a, b Container) int { return strings.Compare(names[a.Name], names[b.Name]) })
+	for _, c := range cs {
+		if !in.In(c) || !match(q, c.Name, c.Image) {
+			continue
+		}
+		code := 0
+		fmt.Sscanf(c.Status, "Exited (%d)", &code)
+		cpu, mem := fmt.Sprintf("%.1f%%", c.CPUPct), ""
+		if c.State == "exited" {
+			cpu = fmt.Sprintf("code %d", code)
+		} else if c.State != "running" {
+			cpu = ""
+		}
+		if c.MemUsed > 0 {
+			mem = fmtBytes(c.MemUsed)
+			// An unlimited container reports host RAM as its limit.
+			if c.MemLimit > 0 && c.MemLimit < snap.Mem.Total {
+				mem += " / " + fmtBytes(c.MemLimit)
+			}
+		}
+		name := Cell{Text: names[c.Name], Title: c.Name}
+		if bareHash.MatchString(c.Name) {
+			name.Class = "mono"
+		}
+		up, sec := age(c.Status)
+		t.Rows = append(t.Rows, Row{Key: c.ID, Glyph: glyph(c, code), Cells: []Cell{name,
+			{Text: c.Image, Title: c.Image}, {Text: c.State}, {Text: c.Health},
+			{Text: cpu, Num: c.CPUPct}, {Text: mem, Num: float64(c.MemUsed)}, {Text: up, Num: sec}}})
+	}
+	return t, segs, in.Key
+}
+
+// Coolify appends a 24 character id, and often a 12 digit timestamp, to container names.
+// An application container has no service name before the id, so it keeps the id.
+var (
+	coolifySuffix = regexp.MustCompile(`-[a-z0-9]{24}(-\d{12})?$`)
+	bareHash      = regexp.MustCompile(`^[a-z0-9]{24}(-\d{12})?$`)
+)
+
+func trimName(s string) string {
+	if bareHash.MatchString(s) {
+		return s[:24]
+	}
+	if t := coolifySuffix.ReplaceAllString(s, ""); t != "" {
+		return t
+	}
+	return s
+}
+
+// displayNames maps each container name to the name its row shows. Names that strip to the
+// same display name keep their suffix.
+func displayNames(cs []Container) map[string]string {
+	out, n := map[string]string{}, map[string]int{}
+	for _, c := range cs {
+		out[c.Name] = trimName(c.Name)
+		n[out[c.Name]]++
+	}
+	for full, short := range out {
+		if n[short] > 1 {
+			out[full] = full
+		}
+	}
+	return out
+}
+
+// glyph names the status glyph for the state, health and exit code of a container.
+func glyph(c Container, code int) string {
+	switch {
+	case c.State == "running" && slices.Contains([]string{"healthy", "unhealthy", "starting"}, c.Health):
+		return c.Health
+	case c.State == "running", c.State == "restarting":
+		return c.State
+	case c.State == "dead", code != 0:
+		return "failed"
+	}
+	return "stopped" // exited zero, paused, created
+}
+
+// Docker's status says how long a container is in its state, for example "Up 2 weeks
+// (healthy)" or "Exited (3) 3 hours ago". The agent sends no timestamp, so the up column
+// reads it from there.
+var ageRe = regexp.MustCompile(`\b(\d+|an?) (second|minute|hour|day|week|month|year)`)
+
+var ageUnits = map[string]struct {
+	label string
+	sec   float64
+}{
+	"second": {"s", 1}, "minute": {"min", 60}, "hour": {"h", 3600}, "day": {"d", 86400},
+	"week": {"w", 604800}, "month": {"mo", 2629800}, "year": {"y", 31557600},
+}
+
+func age(status string) (string, float64) {
+	m := ageRe.FindStringSubmatch(status)
+	if m == nil {
+		return "", 0
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		n = 1 // "About a minute", "Less than a second"
+	}
+	u := ageUnits[m[2]]
+	return fmt.Sprintf("%d %s", n, u.label), float64(n) * u.sec
+}
+
+// -- processes, design.md section 5.3 ---------------------------------------------
+
+var digits = regexp.MustCompile(`^\d+$`)
+
+func processTable(snap *Snapshot, q string) Table {
+	t := Table{Empty: "No processes match this filter.", Cols: []Col{{"pid", true}, {"name", false},
+		{"user", false}, {"cpu", true}, {"memory", true}, {"threads", true}, {"command", false}}}
+	ps := slices.Clone(snap.Procs)
+	slices.SortFunc(ps, func(a, b Proc) int { return cmp.Or(strings.Compare(a.Name, b.Name), cmp.Compare(a.PID, b.PID)) })
+	for _, p := range ps {
+		pid := strconv.Itoa(p.PID)
+		if !match(q, p.Name, p.User, p.Cmd, pid) {
+			continue
+		}
+		user := Cell{Text: p.User}
+		if digits.MatchString(p.User) {
+			user.Class = "mono" // a UID with no passwd entry on the host: a process in a container
+		}
+		t.Rows = append(t.Rows, Row{Key: pid, Cells: []Cell{{Text: pid, Num: float64(p.PID)}, {Text: p.Name}, user,
+			{Text: fmt.Sprintf("%.1f%%", p.CPUPct), Num: p.CPUPct}, {Text: fmtBytes(p.RSS), Num: float64(p.RSS)},
+			{Text: strconv.Itoa(p.Threads), Num: float64(p.Threads)}, {Text: p.Cmd, Title: p.Cmd}}})
+	}
+	return t
+}

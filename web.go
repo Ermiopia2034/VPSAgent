@@ -37,6 +37,7 @@ type Config struct {
 	AgentToken   string
 	Password     string
 	WebhookToken string
+	Fixture      string // a saved GET /snapshot response that replaces the agent
 	Secret       []byte
 	Version      string
 }
@@ -56,20 +57,23 @@ func loadConfig() (*Config, error) {
 		AgentToken:   env("AGENT_TOKEN", ""),
 		Password:     env("DASH_PASSWORD", ""),
 		WebhookToken: env("WEBHOOK_TOKEN", ""),
+		Fixture:      env("FIXTURE", ""),
 		Version:      env("SOURCE_COMMIT", strconv.FormatInt(time.Now().Unix(), 36)),
 	}
-	if c.AgentURL == "" || c.AgentToken == "" {
-		return nil, errors.New("AGENT_URL and AGENT_TOKEN are required")
-	}
-	u, err := url.Parse(c.AgentURL)
-	if err != nil || u.Host == "" {
+	switch u, err := url.Parse(c.AgentURL); {
+	case c.Fixture != "":
+		log.Printf("config: FIXTURE is set, the views show %s and the agent is not used", c.Fixture)
+	case c.AgentURL == "" || c.AgentToken == "":
+		return nil, errors.New("AGENT_URL and AGENT_TOKEN are required, or FIXTURE")
+	case err != nil || u.Host == "":
 		return nil, errors.New("AGENT_URL must be an absolute url, for example https://agent.example.com")
+	default:
+		scheme := "wss"
+		if u.Scheme == "http" {
+			scheme = "ws"
+		}
+		c.WSURL = scheme + "://" + u.Host + strings.TrimRight(u.Path, "/") + "/ws"
 	}
-	scheme := "wss"
-	if u.Scheme == "http" {
-		scheme = "ws"
-	}
-	c.WSURL = scheme + "://" + u.Host + strings.TrimRight(u.Path, "/") + "/ws"
 	if s := env("SESSION_SECRET", ""); s != "" {
 		c.Secret = []byte(s)
 	} else {
@@ -319,6 +323,7 @@ type pageVM struct {
 	Alerts int
 	Crit   bool
 	Now    time.Time
+	List   *listVM // Containers and Processes
 }
 
 // Wall is the server wall clock in milliseconds. The header clock ticks from it, so it
@@ -333,8 +338,12 @@ func (s *Server) page(v view) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		vm := pageVM{Cfg: s.cfg, View: v, Views: views, Locked: s.cfg.Password != "",
 			Mac: strings.Contains(r.UserAgent(), "Mac"), Live: s.st.Conn().Up, Now: time.Now()}
-		if snap, _, _ := s.st.Snap(); snap != nil {
+		snap, _, _ := s.st.Snap()
+		if snap != nil {
 			vm.Host = snap.Host
+		}
+		if v.Key == "containers" || v.Key == "processes" {
+			vm.List = list(w, r, v, snap)
 		}
 		firing, _, _ := s.st.Alerts()
 		vm.Alerts = len(firing)

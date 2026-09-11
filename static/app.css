@@ -64,6 +64,53 @@ small { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--t
 .main > * { max-width: var(--main-max); }
 .inspector { grid-area: insp; width: var(--inspector-w); overflow: auto; background: var(--surface); border-left: 1px solid var(--border); }
 
+/* Table views, design.md sections 5.2 and 5.3. Columns are styled by key: c-name, c-cpu... */
+.view-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s4); margin-bottom: var(--s4); }
+.note { color: var(--text-2); }
+.query { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.filter { display: flex; align-items: center; gap: var(--s2); height: var(--row-h); padding: 0 var(--s2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-3); }
+.filter:focus-within { border-color: var(--border-strong); }
+.filter input { width: 180px; border: 0; outline: none; background: none; color: var(--text); }
+.filter input::placeholder { color: var(--text-3); }
+.filter kbd { font-family: inherit; font-size: var(--fs-small); }
+.seg { display: flex; height: var(--row-h); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.seg label { display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s3); color: var(--text-2); cursor: pointer; }
+.seg label + label { border-left: 1px solid var(--border); }
+.seg label:has(:checked) { background: var(--surface-2); color: var(--text); }
+.seg label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg .n { color: var(--text-3); }
+
+.grid { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.grid th, .grid td { height: var(--row-h); padding: 0 var(--s2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 400; }
+.grid th { color: var(--text-2); border-bottom: 1px solid var(--border); }
+.grid th button { max-width: 100%; height: 100%; overflow: hidden; text-overflow: ellipsis; }
+.grid th button:hover { color: var(--text); }
+.grid [aria-sort] button::after { content: ""; display: inline-block; width: 7px; height: 4px; margin-left: var(--s1); vertical-align: middle; background: currentColor; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.grid [aria-sort="ascending"] button::after { rotate: 180deg; }
+.grid tbody tr:hover { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+.grid tbody tr[aria-current] { background: var(--surface-2); }
+.grid tbody tr[aria-current] td:first-child { box-shadow: inset 2px 0 var(--accent); }
+.grid .empty { color: var(--text-2); white-space: normal; }
+.grid .c-glyph { width: 32px; padding-right: 0; }
+.glyph { display: block; }
+.glyph.healthy { color: var(--ok); }
+.glyph.running { color: var(--text-2); }
+.glyph.starting, .glyph.restarting { color: var(--warn); }
+.glyph.unhealthy, .glyph.failed { color: var(--crit); }
+.glyph.stopped { color: var(--text-3); }
+td.c-name:not(.mono) { font-weight: 500; }
+td.c-image, td.c-command { font-family: var(--mono); font-size: var(--fs-mono); }
+td.c-image, td.c-command, .c-state, .c-health, .c-up, .c-pid, .c-user, .c-threads { color: var(--text-2); }
+.grid .c-cpu, .grid .c-memory, .grid .c-up, .grid .c-pid, .grid .c-threads { text-align: right; }
+/* Columns without a width share the rest: name and image, or command. A full Coolify name
+   must fit, because two names that strip alike differ only at the end (design.md 5.2). */
+.c-pid ~ .c-name { width: 180px; }
+.c-state, .c-health, .c-user { width: 96px; }
+.c-cpu, .c-pid { width: 80px; }
+.c-memory { width: 144px; }
+.c-up, .c-threads { width: 72px; }
+
 .center { display: grid; place-items: center; }
 .login { display: grid; gap: var(--s3); width: 320px; max-width: calc(100% - 2 * var(--s4)); padding: var(--s6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
 .login label { color: var(--text-2); }

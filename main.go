@@ -28,8 +28,14 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go fetchSnapshot(ctx, cfg, st) // first paint without waiting for the socket
-	go runAgent(ctx, cfg, st)
+	if cfg.Fixture != "" {
+		if err := loadFixture(cfg.Fixture, st); err != nil {
+			log.Fatalf("fixture: %v", err)
+		}
+	} else {
+		go fetchSnapshot(ctx, cfg, st) // first paint without waiting for the socket
+		go runAgent(ctx, cfg, st)
+	}
 
 	hs := &http.Server{
 		Addr:              cfg.Addr,

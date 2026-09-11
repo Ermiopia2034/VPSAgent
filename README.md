@@ -42,6 +42,7 @@ The URL is the state: a reload or a shared link shows the same screen.
 | `DASH_TITLE` | `Gafat` | wordmark and page title |
 | `TZ` | `UTC` | timezone of the server for the header clock, for example `Europe/Berlin` |
 | `PORT` | `8080` | listen port |
+| `FIXTURE` | empty | a saved `GET /snapshot` file. The views show it, and the agent is not used. For development. |
 
 ## Deploy on Coolify
 
@@ -73,6 +74,8 @@ export AGENT_TOKEN=...
 go test ./...
 go run .          # http://localhost:8080
 ```
+
+Without an agent token, use the fixture: `FIXTURE=testdata/snapshot.json go run .`
 
 ## HTTP endpoints
 

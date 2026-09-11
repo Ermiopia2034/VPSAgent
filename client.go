@@ -8,6 +8,7 @@ import (
 	"log"
 	"math/rand"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/coder/websocket"
@@ -108,6 +109,22 @@ func fetchSnapshot(ctx context.Context, cfg *Config, st *Store) {
 	if err == nil && handleFrame(b, st, "rest") {
 		st.SetUp("rest")
 	}
+}
+
+// loadFixture fills the store from a saved GET /snapshot response, so the views can be built
+// without the agent (redesign-plan.md, fixture before socket).
+func loadFixture(path string, st *Store) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var s Snapshot
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	st.PutSnapshot(&s)
+	st.SetUp("rest")
+	return nil
 }
 
 func handleFrame(b []byte, st *Store, src string) bool {

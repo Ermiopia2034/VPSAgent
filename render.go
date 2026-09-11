@@ -3,26 +3,24 @@ package main
 import (
 	"fmt"
 	"html/template"
-	"regexp"
 	"strconv"
 	"strings"
 )
 
-// Sizes use binary units to agree with df and docker stats. Rates use decimal
-// units, which is how network speed is usually read.
+// Sizes use binary units to agree with df and docker stats, design.md section 12: whole
+// numbers below GiB ("429 MiB"), one decimal from GiB up ("5.7 GiB", "2 GiB"). Rates use
+// decimal units, which is how network speed is usually read.
 func fmtBytes(b uint64) string {
-	const k = 1024.0
-	f := float64(b)
 	units := []string{"B", "KiB", "MiB", "GiB", "TiB", "PiB"}
-	i := 0
-	for f >= k && i < len(units)-1 {
-		f /= k
+	f, i := float64(b), 0
+	for f >= 1024 && i < len(units)-1 {
+		f /= 1024
 		i++
 	}
-	if i == 0 {
-		return fmt.Sprintf("%d B", b)
+	if i < 3 {
+		return strconv.FormatFloat(f, 'f', 0, 64) + " " + units[i]
 	}
-	return strconv.FormatFloat(f, 'f', dec(f), 64) + " " + units[i]
+	return strings.TrimSuffix(strconv.FormatFloat(f, 'f', 1, 64), ".0") + " " + units[i]
 }
 
 func fmtRate(bps float64) string {
@@ -55,17 +53,6 @@ func fmtUptime(sec uint64) string {
 		return fmt.Sprintf("%dd %02d:%02d", d, h, m)
 	}
 	return fmt.Sprintf("%02d:%02d:%02d", h, m, sec%60)
-}
-
-// Coolify appends a long random id and a timestamp to container names.
-// The full name stays in the title attribute.
-var coolifySuffix = regexp.MustCompile(`-[a-z0-9]{16,}(-\d+)?$`)
-
-func trimName(s string) string {
-	if t := coolifySuffix.ReplaceAllString(s, ""); t != "" {
-		return t
-	}
-	return s
 }
 
 func shortImage(s string) string {
